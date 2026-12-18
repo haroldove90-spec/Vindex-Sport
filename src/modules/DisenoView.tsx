@@ -1,0 +1,279 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  Clock,
+  Palette,
+  Search,
+  Upload,
+} from 'lucide-react';
+import { useVindexStore } from '../context/VindexStoreContext';
+import { formatShortDate } from '../utils/formatters';
+
+export const DisenoView: React.FC = () => {
+  const { data, updatePedido } = useVindexStore();
+  const [tab, setTab] = useState<'todo' | 'done'>('todo');
+  const [search, setSearch] = useState('');
+  const [techFilter, setTechFilter] = useState('ALL');
+
+  const todayIso = '2026-12-18';
+  const tomorrowIso = '2026-12-19';
+
+  const todoOrders = useMemo(
+    () => data.pedidos.filter((p) => p.etapa === 'Diseño'),
+    [data.pedidos]
+  );
+  const doneOrders = useMemo(
+    () => data.pedidos.filter((p) => p.etapa !== 'Diseño'),
+    [data.pedidos]
+  );
+
+  const overdueCount = todoOrders.filter((p) => p.fechaEntrega < todayIso).length;
+  const urgentCount = todoOrders.filter(
+    (p) => p.fechaEntrega === todayIso || p.fechaEntrega === tomorrowIso
+  ).length;
+  const missingDesignCount = todoOrders.filter((p) => p.disenosSubidos === 0).length;
+
+  const list = useMemo(() => {
+    const base = tab === 'todo' ? todoOrders : doneOrders;
+    const q = search.trim().toLowerCase();
+    return base
+      .filter((p) => {
+        if (techFilter !== 'ALL' && p.tecnica !== techFilter) return false;
+        if (!q) return true;
+        return (
+          p.folio.toLowerCase().includes(q) ||
+          p.clienteNombre.toLowerCase().includes(q) ||
+          p.tituloTrabajo.toLowerCase().includes(q) ||
+          p.productoNombre.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => a.fechaEntrega.localeCompare(b.fechaEntrega));
+  }, [tab, todoOrders, doneOrders, search, techFilter]);
+
+  const handleUploadSlot = (id: string, current: number, required: number) => {
+    const next = Math.min(required, current + 1);
+    updatePedido(id, {
+      disenosSubidos: next,
+      disenoArchivos: [`arte_${id}_v${next}.pdf`],
+    });
+  };
+
+  const handleFinishDesign = (id: string, tecnica: string) => {
+    const nextStage =
+      tecnica === 'Sublimación' || tecnica === 'DTF'
+        ? 'Sublimación y corte'
+        : 'Producción general';
+    updatePedido(id, { etapa: nextStage });
+  };
+
+  const techniques = Array.from(new Set(todoOrders.map((o) => o.tecnica)));
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-[#282829] tracking-tight">
+            Diseño{' '}
+            <span className="text-neutral-500 font-medium text-base tabular-nums">
+              · {todoOrders.length} por hacer
+            </span>
+          </h1>
+          <p className="text-sm text-neutral-500 mt-0.5">
+            Sube los diseños finales de cada producto y libéralos a impresión y corte.
+          </p>
+        </div>
+      </div>
+
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4">
+          <div className="flex items-center gap-2 text-xs font-medium text-red-600">
+            <AlertCircle className="w-4 h-4" />
+            <span>Atrasados</span>
+          </div>
+          <div className="mt-2 font-display text-2xl font-bold text-[#282829] tabular-nums">
+            {overdueCount}
+          </div>
+        </div>
+
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4">
+          <div className="flex items-center gap-2 text-xs font-medium text-amber-600">
+            <Clock className="w-4 h-4" />
+            <span>Entregan hoy o mañana</span>
+          </div>
+          <div className="mt-2 font-display text-2xl font-bold text-[#282829] tabular-nums">
+            {urgentCount}
+          </div>
+        </div>
+
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4">
+          <div className="flex items-center gap-2 text-xs font-medium text-violet-600">
+            <Upload className="w-4 h-4" />
+            <span>Sin diseño subido</span>
+          </div>
+          <div className="mt-2 font-display text-2xl font-bold text-[#282829] tabular-nums">
+            {missingDesignCount}
+          </div>
+        </div>
+
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4">
+          <div className="flex items-center gap-2 text-xs font-medium text-emerald-600">
+            <CheckCircle2 className="w-4 h-4" />
+            <span>Liberados</span>
+          </div>
+          <div className="mt-2 font-display text-2xl font-bold text-[#282829] tabular-nums">
+            {doneOrders.length}
+          </div>
+        </div>
+      </div>
+
+      {/* Toolbar */}
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 space-y-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar por folio, cliente, trabajo o producto..."
+              className="w-full min-h-[40px] pl-10 pr-4 py-2 rounded-xl border border-neutral-200 text-sm focus:outline-none focus:border-[#282829]"
+            />
+          </div>
+
+          <div className="inline-flex p-1 bg-[#F6F7F9] rounded-xl self-start">
+            <button
+              type="button"
+              onClick={() => setTab('todo')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                tab === 'todo' ? 'bg-white text-[#282829] shadow-xs' : 'text-neutral-500'
+              }`}
+            >
+              Por hacer ({todoOrders.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('done')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                tab === 'done' ? 'bg-white text-[#282829] shadow-xs' : 'text-neutral-500'
+              }`}
+            >
+              Hechos ({doneOrders.length})
+            </button>
+          </div>
+        </div>
+
+        {techniques.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <span className="text-[11px] font-semibold text-neutral-400 uppercase">Técnica:</span>
+            <button
+              type="button"
+              onClick={() => setTechFilter('ALL')}
+              className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                techFilter === 'ALL'
+                  ? 'bg-[#282829] text-white'
+                  : 'bg-[#F6F7F9] text-neutral-600'
+              }`}
+            >
+              Todas ({todoOrders.length})
+            </button>
+            {techniques.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTechFilter(t)}
+                className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                  techFilter === t
+                    ? 'bg-[#282829] text-white'
+                    : 'bg-[#F6F7F9] text-neutral-600'
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Queue List */}
+      {list.length === 0 ? (
+        <div className="bg-white border border-neutral-200 rounded-2xl py-12 text-center">
+          <Palette className="w-10 h-10 text-neutral-300 mx-auto mb-3" />
+          <p className="text-sm font-semibold text-[#282829]">
+            {tab === 'todo' ? 'No tienes diseños pendientes' : 'No hay diseños terminados aún'}
+          </p>
+          <p className="text-xs text-neutral-500 mt-1">
+            Cuando ingrese un nuevo pedido en etapa de Diseño aparecerá aquí.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {list.map((ord) => (
+            <div
+              key={ord.id}
+              className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-5 space-y-3"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-neutral-100">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="font-mono-num font-bold text-[#282829] bg-[#F6F7F9] px-2 py-0.5 rounded-lg">
+                    {ord.folio}
+                  </span>
+                  <span className="font-bold text-[#282829]">{ord.clienteNombre}</span>
+                  <span className="text-neutral-400">·</span>
+                  <span className="text-neutral-600">{ord.tituloTrabajo}</span>
+                </div>
+                <div className="text-xs font-medium text-neutral-500 tabular-nums">
+                  Entrega {formatShortDate(ord.fechaEntrega)} · {ord.horaEntrega}
+                </div>
+              </div>
+
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="font-semibold text-sm text-[#282829]">
+                    {ord.productoNombre}
+                  </div>
+                  <div className="text-xs text-neutral-500">
+                    {ord.tecnica} · {ord.cantidad} pzas · {ord.tallasResumen}
+                  </div>
+                  <div className="text-xs text-neutral-600">{ord.especificaciones}</div>
+                </div>
+
+                {tab === 'todo' ? (
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleUploadSlot(ord.id, ord.disenosSubidos, ord.disenosRequeridos)
+                      }
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50 text-amber-900 text-xs font-semibold hover:bg-amber-100 flex items-center gap-2 cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span className="tabular-nums">
+                        Subir diseño ({ord.disenosSubidos}/{ord.disenosRequeridos})
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleFinishDesign(ord.id, ord.tecnica)}
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>Terminar diseño</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="text-xs font-semibold text-emerald-700 shrink-0">
+                    En etapa: {ord.etapa}
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

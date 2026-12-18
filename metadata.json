@@ -1,0 +1,6 @@
+{
+  "name": "Vindex Sport",
+  "description": "Sistema integral de gestión textil, diseño, sublimación, producción, costura y ventas para Vindex Sport.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,229 @@
+import React, { useMemo, useState } from 'react';
+import { ArrowRight, CheckCircle2, Layers, Search } from 'lucide-react';
+import { useVindexStore } from '../context/VindexStoreContext';
+import type { EtapaPedido } from '../types/vindex';
+import { formatShortDate } from '../utils/formatters';
+
+const PIPELINE_ORDER: EtapaPedido[] = [
+  'Diseño',
+  'Sublimación y corte',
+  'Producción general',
+  'Costura y empaque',
+  'Terminado',
+  'Entregado',
+];
+
+export const ProduccionGeneralView: React.FC = () => {
+  const { data, updatePedido } = useVindexStore();
+  const [tab, setTab] = useState<'todo' | 'done'>('todo');
+  const [search, setSearch] = useState('');
+  const [areaFilter, setAreaFilter] = useState<string>('ALL');
+
+  const activeOrders = useMemo(
+    () => data.pedidos.filter((p) => p.etapa !== 'Terminado' && p.etapa !== 'Entregado'),
+    [data.pedidos]
+  );
+  const doneOrders = useMemo(
+    () => data.pedidos.filter((p) => p.etapa === 'Terminado' || p.etapa === 'Entregado'),
+    [data.pedidos]
+  );
+
+  const filtered = useMemo(() => {
+    const base = tab === 'todo' ? activeOrders : doneOrders;
+    const q = search.trim().toLowerCase();
+    return base
+      .filter((p) => {
+        if (areaFilter !== 'ALL' && p.etapa !== areaFilter) return false;
+        if (!q) return true;
+        return (
+          p.folio.toLowerCase().includes(q) ||
+          p.clienteNombre.toLowerCase().includes(q) ||
+          p.tituloTrabajo.toLowerCase().includes(q) ||
+          p.tecnica.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => a.fechaEntrega.localeCompare(b.fechaEntrega));
+  }, [tab, activeOrders, doneOrders, search, areaFilter]);
+
+  const advanceNextStage = (id: string, current: EtapaPedido) => {
+    const idx = PIPELINE_ORDER.indexOf(current);
+    if (idx >= 0 && idx < PIPELINE_ORDER.length - 1) {
+      updatePedido(id, { etapa: PIPELINE_ORDER[idx + 1] });
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-[#282829] tracking-tight">
+            Producción general{' '}
+            <span className="text-neutral-500 font-medium text-base tabular-nums">
+              · {activeOrders.length} activas
+            </span>
+          </h1>
+          <p className="text-sm text-neutral-500 mt-0.5">
+            Tablero maestro de todas las órdenes en piso, técnicas y avances hacia entrega.
+          </p>
+        </div>
+      </div>
+
+      {/* Area Breakdown */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {(
+          [
+            { label: 'En Diseño', stage: 'Diseño' },
+            { label: 'Sublimación y corte', stage: 'Sublimación y corte' },
+            { label: 'Producción general', stage: 'Producción general' },
+            { label: 'Costura y empaque', stage: 'Costura y empaque' },
+          ] as const
+        ).map((item) => {
+          const items = data.pedidos.filter((p) => p.etapa === item.stage);
+          const piezas = items.reduce((s, p) => s + p.cantidad, 0);
+          return (
+            <button
+              key={item.stage}
+              type="button"
+              onClick={() =>
+                setAreaFilter((prev) => (prev === item.stage ? 'ALL' : item.stage))
+              }
+              className={`text-left rounded-2xl p-4 border transition-colors cursor-pointer ${
+                areaFilter === item.stage
+                  ? 'bg-[#282829] text-white border-[#282829]'
+                  : 'bg-white text-[#282829] border-neutral-200 hover:border-[#282829]'
+              }`}
+            >
+              <div
+                className={`text-xs font-medium ${
+                  areaFilter === item.stage ? 'text-neutral-300' : 'text-neutral-500'
+                }`}
+              >
+                {item.label}
+              </div>
+              <div className="mt-2 font-display text-2xl font-bold tabular-nums">
+                {items.length}
+              </div>
+              <div
+                className={`text-[11px] mt-0.5 tabular-nums ${
+                  areaFilter === item.stage ? 'text-neutral-300' : 'text-neutral-400'
+                }`}
+              >
+                {piezas} piezas totales
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Filters */}
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar folio, cliente, técnica o trabajo..."
+            className="w-full min-h-[40px] pl-10 pr-4 py-2 rounded-xl border border-neutral-200 text-sm focus:outline-none focus:border-[#282829]"
+          />
+        </div>
+
+        <div className="inline-flex p-1 bg-[#F6F7F9] rounded-xl self-start">
+          <button
+            type="button"
+            onClick={() => setTab('todo')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+              tab === 'todo' ? 'bg-white text-[#282829] shadow-xs' : 'text-neutral-500'
+            }`}
+          >
+            En proceso ({activeOrders.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('done')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+              tab === 'done' ? 'bg-white text-[#282829] shadow-xs' : 'text-neutral-500'
+            }`}
+          >
+            Terminados ({doneOrders.length})
+          </button>
+        </div>
+      </div>
+
+      {/* Cards */}
+      {filtered.length === 0 ? (
+        <div className="bg-white border border-neutral-200 rounded-2xl py-12 text-center">
+          <Layers className="w-10 h-10 text-neutral-300 mx-auto mb-3" />
+          <p className="text-sm font-semibold text-[#282829]">Sin órdenes en esta vista</p>
+          <p className="text-xs text-neutral-500 mt-1">
+            Prueba cambiando el filtro de área o crea un nuevo pedido.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filtered.map((ord) => {
+            const stageIdx = PIPELINE_ORDER.indexOf(ord.etapa);
+            const pct = Math.round(((stageIdx + 1) / PIPELINE_ORDER.length) * 100);
+            return (
+              <div
+                key={ord.id}
+                className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-5 space-y-3.5"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="font-mono-num font-bold text-[#282829] bg-[#F6F7F9] px-2 py-0.5 rounded-lg">
+                      {ord.folio}
+                    </span>
+                    <span className="font-bold text-[#282829]">{ord.clienteNombre}</span>
+                    <span className="text-neutral-400">·</span>
+                    <span className="text-neutral-700 font-medium">{ord.tituloTrabajo}</span>
+                  </div>
+                  <div className="text-xs text-neutral-500 tabular-nums">
+                    Entrega {formatShortDate(ord.fechaEntrega)} · {ord.cantidad} pzas · {ord.tecnica}
+                  </div>
+                </div>
+
+                {/* Progress Bar */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-[#282829]">
+                      Etapa actual: {ord.etapa}
+                    </span>
+                    <span className="font-mono-num text-neutral-500">{pct}%</span>
+                  </div>
+                  <div className="w-full h-2 bg-[#F1F2F4] rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[#282829] rounded-full transition-all duration-300"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {tab === 'todo' && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <span className="text-xs text-neutral-500">{ord.tallasResumen}</span>
+                    <button
+                      type="button"
+                      onClick={() => advanceNextStage(ord.id, ord.etapa)}
+                      className="min-h-[38px] px-4 py-2 rounded-xl bg-[#282829] text-white text-xs font-semibold hover:bg-black flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span>Avanzar a {PIPELINE_ORDER[stageIdx + 1]}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {tab === 'done' && (
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>{ord.etapa}</span>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};

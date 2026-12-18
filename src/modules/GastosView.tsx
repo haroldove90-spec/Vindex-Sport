@@ -1,0 +1,275 @@
+import React, { useMemo, useState } from 'react';
+import { Plus, Receipt, Search, Trash2, X } from 'lucide-react';
+import { useVindexStore } from '../context/VindexStoreContext';
+import type { Gasto } from '../types/vindex';
+import { formatCurrency, formatShortDate } from '../utils/formatters';
+
+const CATEGORIES: Gasto['categoria'][] = [
+  'Insumos / Tinturas',
+  'Telas y Textiles',
+  'Servicios / Luz',
+  'Nómina / Maquila',
+  'Mantenimiento',
+  'Otros',
+];
+
+export const GastosView: React.FC = () => {
+  const { data, addGasto, deleteGasto } = useVindexStore();
+  const [search, setSearch] = useState('');
+  const [catFilter, setCatFilter] = useState('ALL');
+  const [modalOpen, setModalOpen] = useState(false);
+
+  const [form, setForm] = useState<{
+    concepto: string;
+    categoria: Gasto['categoria'];
+    metodo: Gasto['metodo'];
+    monto: number;
+  }>({
+    concepto: '',
+    categoria: 'Insumos / Tinturas',
+    metodo: 'Efectivo',
+    monto: 0,
+  });
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return data.gastos.filter((g) => {
+      if (catFilter !== 'ALL' && g.categoria !== catFilter) return false;
+      if (!q) return true;
+      return (
+        g.concepto.toLowerCase().includes(q) || g.categoria.toLowerCase().includes(q)
+      );
+    });
+  }, [data.gastos, search, catFilter]);
+
+  const totalGastos = filtered.reduce((s, g) => s + g.monto, 0);
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.concepto.trim() || form.monto <= 0) return;
+    addGasto({
+      ...form,
+      fecha: new Date().toISOString().slice(0, 10),
+      registradoPor: 'admin',
+    });
+    setModalOpen(false);
+    setForm({
+      concepto: '',
+      categoria: 'Insumos / Tinturas',
+      metodo: 'Efectivo',
+      monto: 0,
+    });
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-[#282829] tracking-tight">
+            Gastos{' '}
+            <span className="text-neutral-400 font-medium text-lg tabular-nums">
+              ({filtered.length})
+            </span>
+          </h1>
+          <p className="text-sm text-neutral-500 mt-0.5">
+            Controla insumos de sublimación, telas, nómina y gastos de operación.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setModalOpen(true)}
+          className="min-h-[42px] px-4 py-2 rounded-xl bg-[#282829] text-white text-sm font-medium hover:bg-black flex items-center gap-2 self-start sm:self-auto cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Registrar gasto</span>
+        </button>
+      </div>
+
+      <div className="bg-[#282829] text-white rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <div className="text-xs text-neutral-300">Total egresos filtrados</div>
+          <div className="font-display text-2xl font-bold font-mono-num mt-1">
+            {formatCurrency(totalGastos)}
+          </div>
+        </div>
+        <div className="text-xs text-neutral-300">
+          Se descuenta automáticamente de la utilidad mensual en Dashboard.
+        </div>
+      </div>
+
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 space-y-4">
+        <div className="flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar concepto de gasto..."
+              className="w-full min-h-[40px] pl-10 pr-4 py-2 rounded-xl border border-neutral-200 text-sm focus:outline-none focus:border-[#282829]"
+            />
+          </div>
+          <select
+            value={catFilter}
+            onChange={(e) => setCatFilter(e.target.value)}
+            className="min-h-[40px] px-3.5 py-2 rounded-xl border border-neutral-200 bg-white text-sm"
+          >
+            <option value="ALL">Todas las categorías</option>
+            {CATEGORIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {filtered.length === 0 ? (
+          <div className="py-12 text-center border-t border-neutral-100">
+            <Receipt className="w-10 h-10 text-neutral-300 mx-auto mb-3" />
+            <p className="text-sm font-semibold text-[#282829]">No hay gastos registrados</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto border-t border-neutral-100">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-neutral-100 text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">
+                  <th className="py-3 pr-4">Fecha</th>
+                  <th className="py-3 px-4">Concepto</th>
+                  <th className="py-3 px-4">Categoría</th>
+                  <th className="py-3 px-4">Método</th>
+                  <th className="py-3 px-4 text-right">Monto</th>
+                  <th className="py-3 pl-4 text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-100 text-sm">
+                {filtered.map((g) => (
+                  <tr key={g.id} className="hover:bg-neutral-50/80">
+                    <td className="py-3.5 pr-4 text-xs text-neutral-600 tabular-nums">
+                      {formatShortDate(g.fecha)}
+                    </td>
+                    <td className="py-3.5 px-4 font-semibold text-[#282829]">{g.concepto}</td>
+                    <td className="py-3.5 px-4 text-xs text-neutral-600">{g.categoria}</td>
+                    <td className="py-3.5 px-4 text-xs text-neutral-600">{g.metodo}</td>
+                    <td className="py-3.5 px-4 text-right font-mono-num font-bold text-red-600">
+                      -{formatCurrency(g.monto)}
+                    </td>
+                    <td className="py-3.5 pl-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => deleteGasto(g.id)}
+                        className="p-2 rounded-lg text-neutral-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <form
+            onSubmit={handleSave}
+            className="w-full max-w-md bg-white rounded-2xl border border-neutral-200 shadow-xl overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-neutral-100">
+              <h3 className="font-display text-base font-bold text-[#282829]">Registrar gasto</h3>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="p-1.5 rounded-lg text-neutral-500 hover:bg-neutral-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                  Concepto *
+                </label>
+                <input
+                  required
+                  type="text"
+                  value={form.concepto}
+                  onChange={(e) => setForm({ ...form, concepto: e.target.value })}
+                  placeholder="Ej. Tinta sublimación CMYK 1L"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                    Categoría
+                  </label>
+                  <select
+                    value={form.categoria}
+                    onChange={(e) =>
+                      setForm({ ...form, categoria: e.target.value as Gasto['categoria'] })
+                    }
+                    className="w-full px-3 py-2.5 rounded-xl border border-neutral-200 bg-white text-sm"
+                  >
+                    {CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                    Método
+                  </label>
+                  <select
+                    value={form.metodo}
+                    onChange={(e) =>
+                      setForm({ ...form, metodo: e.target.value as Gasto['metodo'] })
+                    }
+                    className="w-full px-3 py-2.5 rounded-xl border border-neutral-200 bg-white text-sm"
+                  >
+                    <option value="Efectivo">Efectivo</option>
+                    <option value="Transferencia">Transferencia</option>
+                    <option value="Tarjeta">Tarjeta</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                  Monto (MXN) *
+                </label>
+                <input
+                  required
+                  type="number"
+                  min={1}
+                  step="0.01"
+                  value={form.monto || ''}
+                  onChange={(e) => setForm({ ...form, monto: Number(e.target.value) })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 text-sm font-mono-num"
+                />
+              </div>
+            </div>
+            <div className="px-5 py-3.5 bg-neutral-50 border-t border-neutral-100 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-neutral-200 bg-white text-sm font-medium text-neutral-700 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-[#282829] text-white text-sm font-medium hover:bg-black cursor-pointer"
+              >
+                Guardar gasto
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};
