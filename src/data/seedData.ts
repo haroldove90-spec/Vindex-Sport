@@ -29,13 +29,13 @@ export const ROLES_CONFIG: RoleDefinition[] = [
   {
     id: 'ventas',
     name: 'Ventas',
-    modules: ['clientes', 'productos', 'pedidos', 'pagos', 'ventas'],
+    modules: ['ventas', 'pedidos', 'clientes', 'productos', 'pagos'],
     defaultModule: 'ventas',
   },
   {
     id: 'diseno',
     name: 'Diseño/Impresión',
-    modules: ['diseno', 'pedidos', 'productos'],
+    modules: ['diseno', 'sublimacion_corte', 'pedidos', 'productos'],
     defaultModule: 'diseno',
   },
   {
@@ -47,7 +47,7 @@ export const ROLES_CONFIG: RoleDefinition[] = [
   {
     id: 'costura',
     name: 'Costura',
-    modules: ['costura_empaque', 'produccion_general', 'pedidos'],
+    modules: ['costura_empaque', 'produccion_general', 'pedidos', 'productos'],
     defaultModule: 'costura_empaque',
   },
   {
