@@ -6,27 +6,24 @@ import {
   Minus,
   Plus,
   Printer,
+  RotateCcw,
   Scissors,
   Search,
 } from 'lucide-react';
 import { AnotacionesCard } from '../components/AnotacionesCard';
+import { ReprintModal } from '../components/ReprintModal';
 import { useVindexStore } from '../context/VindexStoreContext';
-import type { SublimacionEstado } from '../types/vindex';
-import { formatDateTime, formatShortDate } from '../utils/formatters';
+import type { Pedido, SublimacionEstado } from '../types/vindex';
+import { formatDateTime, formatShortDate, isPrintableTecnica } from '../utils/formatters';
 
-const SUB_STEPS: SublimacionEstado[] = [
-  'Por imprimir',
-  'Impreso',
-  'En plancha',
-  'En corte',
-  'Listo',
-];
+const SUB_STEPS: SublimacionEstado[] = ['Impreso', 'En plancha', 'En corte', 'Listo'];
 
 export const SublimacionCorteView: React.FC = () => {
-  const { data, updatePedido } = useVindexStore();
+  const { data, updatePedido, cambiarEtapaPedido, regresarAPorImprimir } = useVindexStore();
   const [tab, setTab] = useState<'todo' | 'done'>('todo');
   const [search, setSearch] = useState('');
   const [stepFilter, setStepFilter] = useState<string>('ALL');
+  const [reprintOrder, setReprintOrder] = useState<Pedido | null>(null);
 
   const pendingPrintCount = useMemo(
     () => data.pedidos.filter((p) => p.etapa === 'Por imprimir').length,
@@ -42,10 +39,11 @@ export const SublimacionCorteView: React.FC = () => {
     () =>
       data.pedidos.filter(
         (p) =>
-          p.etapa === 'Producción general' ||
-          p.etapa === 'Costura y empaque' ||
-          p.etapa === 'Terminado' ||
-          p.etapa === 'Entregado'
+          isPrintableTecnica(p.tecnica) &&
+          (p.etapa === 'Producción general' ||
+            p.etapa === 'Costura y empaque' ||
+            p.etapa === 'Terminado' ||
+            p.etapa === 'Entregado')
       ),
     [data.pedidos]
   );
@@ -302,13 +300,17 @@ export const SublimacionCorteView: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() =>
-                        updatePedido(ord.id, {
-                          sublimacionEstado: 'Listo',
-                          piezasCortadas: ord.cantidad,
-                          etapa: 'Costura y empaque',
-                        })
-                      }
+                      onClick={() => setReprintOrder(ord)}
+                      className="min-h-[40px] px-3 py-2 rounded-xl border border-neutral-200 bg-white text-xs font-semibold text-[#282829] hover:bg-neutral-50 flex items-center gap-1.5 cursor-pointer"
+                      title="Regresar a cola Por imprimir"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Reimprimir</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => cambiarEtapaPedido(ord.id, 'Costura y empaque')}
                       className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 flex items-center gap-1.5 cursor-pointer"
                     >
                       <CheckCircle2 className="w-4 h-4" />
@@ -330,6 +332,16 @@ export const SublimacionCorteView: React.FC = () => {
           ))}
         </div>
       )}
+
+      <ReprintModal
+        open={Boolean(reprintOrder)}
+        folio={reprintOrder?.folio || ''}
+        tituloTrabajo={reprintOrder?.tituloTrabajo || ''}
+        onConfirm={(motivo) => {
+          if (reprintOrder) regresarAPorImprimir(reprintOrder.id, motivo);
+        }}
+        onClose={() => setReprintOrder(null)}
+      />
     </div>
   );
 };

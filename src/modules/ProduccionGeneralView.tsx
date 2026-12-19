@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, CheckCircle2, Layers, Search } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, Layers, Search } from 'lucide-react';
 import { AnotacionesCard } from '../components/AnotacionesCard';
 import { useVindexStore } from '../context/VindexStoreContext';
-import type { EtapaPedido } from '../types/vindex';
-import { formatShortDate } from '../utils/formatters';
+import type { EtapaPedido, Pedido } from '../types/vindex';
+import { formatShortDate, isPrintableTecnica } from '../utils/formatters';
 
 const PIPELINE_ORDER: EtapaPedido[] = [
   'Diseño',
@@ -15,8 +15,48 @@ const PIPELINE_ORDER: EtapaPedido[] = [
   'Entregado',
 ];
 
+function getNextStage(ord: Pedido): EtapaPedido | null {
+  const printable = isPrintableTecnica(ord.tecnica);
+  switch (ord.etapa) {
+    case 'Diseño':
+      return printable ? 'Por imprimir' : 'Producción general';
+    case 'Por imprimir':
+      return 'Sublimación y corte';
+    case 'Sublimación y corte':
+      return 'Costura y empaque';
+    case 'Producción general':
+      return 'Costura y empaque';
+    case 'Costura y empaque':
+      return 'Terminado';
+    case 'Terminado':
+      return 'Entregado';
+    default:
+      return null;
+  }
+}
+
+function getPrevStage(ord: Pedido): EtapaPedido | null {
+  const printable = isPrintableTecnica(ord.tecnica);
+  switch (ord.etapa) {
+    case 'Por imprimir':
+      return 'Diseño';
+    case 'Sublimación y corte':
+      return 'Por imprimir';
+    case 'Producción general':
+      return 'Diseño';
+    case 'Costura y empaque':
+      return printable ? 'Sublimación y corte' : 'Producción general';
+    case 'Terminado':
+      return 'Costura y empaque';
+    case 'Entregado':
+      return 'Terminado';
+    default:
+      return null;
+  }
+}
+
 export const ProduccionGeneralView: React.FC = () => {
-  const { data, updatePedido } = useVindexStore();
+  const { data, cambiarEtapaPedido } = useVindexStore();
   const [tab, setTab] = useState<'todo' | 'done'>('todo');
   const [search, setSearch] = useState('');
   const [areaFilter, setAreaFilter] = useState<string>('ALL');
@@ -47,11 +87,14 @@ export const ProduccionGeneralView: React.FC = () => {
       .sort((a, b) => a.fechaEntrega.localeCompare(b.fechaEntrega));
   }, [tab, activeOrders, doneOrders, search, areaFilter]);
 
-  const advanceNextStage = (id: string, current: EtapaPedido) => {
-    const idx = PIPELINE_ORDER.indexOf(current);
-    if (idx >= 0 && idx < PIPELINE_ORDER.length - 1) {
-      updatePedido(id, { etapa: PIPELINE_ORDER[idx + 1] });
-    }
+  const advanceNextStage = (ord: Pedido) => {
+    const next = getNextStage(ord);
+    if (next) cambiarEtapaPedido(ord.id, next);
+  };
+
+  const revertPrevStage = (ord: Pedido) => {
+    const prev = getPrevStage(ord);
+    if (prev) cambiarEtapaPedido(ord.id, prev);
   };
 
   return (
@@ -205,14 +248,28 @@ export const ProduccionGeneralView: React.FC = () => {
                 {tab === 'todo' && (
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                     <span className="text-xs text-neutral-500">{ord.tallasResumen}</span>
-                    <button
-                      type="button"
-                      onClick={() => advanceNextStage(ord.id, ord.etapa)}
-                      className="min-h-[38px] px-4 py-2 rounded-xl bg-[#282829] text-white text-xs font-semibold hover:bg-black flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <span>Avanzar a {PIPELINE_ORDER[stageIdx + 1]}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {getPrevStage(ord) && (
+                        <button
+                          type="button"
+                          onClick={() => revertPrevStage(ord)}
+                          className="min-h-[38px] px-3 py-2 rounded-xl border border-neutral-200 bg-white text-[#282829] text-xs font-semibold hover:bg-neutral-50 flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                          <span>Regresar a {getPrevStage(ord)}</span>
+                        </button>
+                      )}
+                      {getNextStage(ord) && (
+                        <button
+                          type="button"
+                          onClick={() => advanceNextStage(ord)}
+                          className="min-h-[38px] px-4 py-2 rounded-xl bg-[#282829] text-white text-xs font-semibold hover:bg-black flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <span>Avanzar a {getNextStage(ord)}</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
 

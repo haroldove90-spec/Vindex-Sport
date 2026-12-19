@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { AnotacionesCard } from '../components/AnotacionesCard';
 import { useVindexStore } from '../context/VindexStoreContext';
-import { formatShortDate } from '../utils/formatters';
+import { formatShortDate, getLocalDateOffsetIso, getLocalTodayIso } from '../utils/formatters';
 
 export const PorImprimirView: React.FC = () => {
   const { data, marcarImpreso } = useVindexStore();
@@ -17,10 +17,8 @@ export const PorImprimirView: React.FC = () => {
   const [techFilter, setTechFilter] = useState('ALL');
   const [rolloDraft, setRolloDraft] = useState<Record<string, string>>({});
 
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const tomorrowDate = new Date();
-  tomorrowDate.setDate(tomorrowDate.getDate() + 1);
-  const tomorrowIso = tomorrowDate.toISOString().slice(0, 10);
+  const todayIso = getLocalTodayIso();
+  const tomorrowIso = getLocalDateOffsetIso(1);
 
   const pendingOrders = useMemo(
     () =>
@@ -221,7 +219,14 @@ export const PorImprimirView: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => marcarImpreso(ord.id, rolloValue)}
+                    onClick={() => {
+                      marcarImpreso(ord.id, rolloValue);
+                      setRolloDraft((prev) => {
+                        const copy = { ...prev };
+                        delete copy[ord.id];
+                        return copy;
+                      });
+                    }}
                     className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-colors inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
                   >
                     <CheckCircle2 className="w-4 h-4" />

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Download, Eye, Pencil, Phone, Plus, Search, Trash2, Users, X } from 'lucide-react';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useVindexStore } from '../context/VindexStoreContext';
 import type { Cliente } from '../types/vindex';
 import { downloadCSV, formatShortDate, getInitials } from '../utils/formatters';
@@ -12,13 +13,14 @@ const CATEGORIES: Cliente['categoria'][] = [
 ];
 
 export const ClientesView: React.FC = () => {
-  const { data, addCliente, updateCliente, deleteCliente } = useVindexStore();
+  const { data, activeAuthorName, addCliente, updateCliente, deleteCliente } = useVindexStore();
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'Activo' | 'Inactivo'>('ALL');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Cliente | null>(null);
   const [viewing, setViewing] = useState<Cliente | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<Cliente | null>(null);
 
   const [form, setForm] = useState<{
     nombre: string;
@@ -83,7 +85,7 @@ export const ClientesView: React.FC = () => {
     } else {
       addCliente({
         ...form,
-        registradoPor: 'admin',
+        registradoPor: activeAuthorName,
       });
     }
     setModalOpen(false);
@@ -270,7 +272,7 @@ export const ClientesView: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={() => deleteCliente(c.id)}
+                            onClick={() => setConfirmDelete(c)}
                             className="p-2 rounded-lg text-neutral-500 hover:bg-red-50 hover:text-red-600 cursor-pointer"
                             title="Eliminar"
                           >
@@ -315,7 +317,7 @@ export const ClientesView: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteCliente(c.id)}
+                      onClick={() => setConfirmDelete(c)}
                       className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-neutral-500 hover:text-red-600"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -474,6 +476,15 @@ export const ClientesView: React.FC = () => {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        title="Eliminar cliente"
+        description={`¿Seguro que deseas eliminar a ${confirmDelete?.nombre} del directorio? Sus pedidos anteriores conservarán su historial.`}
+        onConfirm={() => {
+          if (confirmDelete) deleteCliente(confirmDelete.id);
+        }}
+        onClose={() => setConfirmDelete(null)}
+      />
     </div>
   );
 };

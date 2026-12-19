@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Receipt, Search, Trash2, X } from 'lucide-react';
+import { Download, Plus, Receipt, Search, Trash2, X } from 'lucide-react';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useVindexStore } from '../context/VindexStoreContext';
 import type { Gasto } from '../types/vindex';
-import { formatCurrency, formatShortDate } from '../utils/formatters';
+import { downloadCSV, formatCurrency, formatShortDate, getLocalTodayIso } from '../utils/formatters';
 
 const CATEGORIES: Gasto['categoria'][] = [
   'Insumos / Tinturas',
@@ -14,10 +15,11 @@ const CATEGORIES: Gasto['categoria'][] = [
 ];
 
 export const GastosView: React.FC = () => {
-  const { data, addGasto, deleteGasto } = useVindexStore();
+  const { data, activeAuthorName, addGasto, deleteGasto } = useVindexStore();
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('ALL');
   const [modalOpen, setModalOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<Gasto | null>(null);
 
   const [form, setForm] = useState<{
     concepto: string;
@@ -49,8 +51,8 @@ export const GastosView: React.FC = () => {
     if (!form.concepto.trim() || form.monto <= 0) return;
     addGasto({
       ...form,
-      fecha: new Date().toISOString().slice(0, 10),
-      registradoPor: 'admin',
+      fecha: getLocalTodayIso(),
+      registradoPor: activeAuthorName,
     });
     setModalOpen(false);
     setForm({
@@ -76,14 +78,37 @@ export const GastosView: React.FC = () => {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setModalOpen(true)}
-          className="min-h-[42px] px-4 py-2 rounded-xl bg-[#282829] text-white text-sm font-medium hover:bg-black flex items-center gap-2 self-start sm:self-auto cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Registrar gasto</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() =>
+              downloadCSV(
+                'vindex-gastos.csv',
+                ['Fecha', 'Concepto', 'Categoría', 'Método', 'Monto', 'Registrado por'],
+                filtered.map((g) => [
+                  g.fecha,
+                  g.concepto,
+                  g.categoria,
+                  g.metodo,
+                  g.monto,
+                  g.registradoPor,
+                ])
+              )
+            }
+            className="min-h-[42px] px-3.5 py-2 rounded-xl border border-neutral-200 bg-white text-sm font-medium text-[#282829] hover:bg-neutral-50 flex items-center gap-2 cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            <span className="hidden sm:inline">Exportar</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setModalOpen(true)}
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-[#282829] text-white text-sm font-medium hover:bg-black flex items-center gap-2 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Registrar gasto</span>
+          </button>
+        </div>
       </div>
 
       <div className="bg-[#282829] text-white rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -157,7 +182,7 @@ export const GastosView: React.FC = () => {
                     <td className="py-3.5 pl-4 text-right">
                       <button
                         type="button"
-                        onClick={() => deleteGasto(g.id)}
+                        onClick={() => setConfirmDelete(g)}
                         className="p-2 rounded-lg text-neutral-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -270,6 +295,15 @@ export const GastosView: React.FC = () => {
           </form>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        title="Eliminar gasto"
+        description={`¿Seguro que deseas eliminar el gasto "${confirmDelete?.concepto}" por ${formatCurrency(confirmDelete?.monto || 0)}?`}
+        onConfirm={() => {
+          if (confirmDelete) deleteGasto(confirmDelete.id);
+        }}
+        onClose={() => setConfirmDelete(null)}
+      />
     </div>
   );
 };

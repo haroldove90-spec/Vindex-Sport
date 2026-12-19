@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Minus,
   PackageCheck,
@@ -11,7 +12,7 @@ import {
 import { AnotacionesCard } from '../components/AnotacionesCard';
 import { useVindexStore } from '../context/VindexStoreContext';
 import type { CosturaEstado } from '../types/vindex';
-import { formatShortDate } from '../utils/formatters';
+import { formatShortDate, isPrintableTecnica } from '../utils/formatters';
 
 const COSTURA_STEPS: CosturaEstado[] = [
   'En espera',
@@ -22,7 +23,7 @@ const COSTURA_STEPS: CosturaEstado[] = [
 ];
 
 export const CosturaEmpaqueView: React.FC = () => {
-  const { data, updatePedido } = useVindexStore();
+  const { data, updatePedido, cambiarEtapaPedido } = useVindexStore();
   const [tab, setTab] = useState<'todo' | 'done'>('todo');
   const [search, setSearch] = useState('');
   const [stepFilter, setStepFilter] = useState<string>('ALL');
@@ -238,6 +239,17 @@ export const CosturaEmpaqueView: React.FC = () => {
                 </div>
               </div>
 
+              {tab === 'todo' &&
+                isPrintableTecnica(ord.tecnica) &&
+                ord.piezasCortadas < ord.cantidad && (
+                  <div className="flex items-center gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span className="tabular-nums">
+                      Aviso de corte: solo se registran {ord.piezasCortadas}/{ord.cantidad} piezas cortadas.
+                    </span>
+                  </div>
+                )}
+
               {tab === 'todo' ? (
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -289,13 +301,7 @@ export const CosturaEmpaqueView: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() =>
-                        updatePedido(ord.id, {
-                          costuraEstado: 'Listo',
-                          paquetes: ord.cantidad,
-                          etapa: 'Terminado',
-                        })
-                      }
+                      onClick={() => cambiarEtapaPedido(ord.id, 'Terminado')}
                       className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 flex items-center gap-1.5 cursor-pointer"
                     >
                       <CheckCircle2 className="w-4 h-4" />

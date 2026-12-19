@@ -8,15 +8,18 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { AnotacionesCard } from '../components/AnotacionesCard';
+import { ReprintModal } from '../components/ReprintModal';
 import { useVindexStore } from '../context/VindexStoreContext';
-import { formatDateTime, formatShortDate } from '../utils/formatters';
+import type { Pedido } from '../types/vindex';
+import { formatDateTime, formatShortDate, getLocalTodayIso } from '../utils/formatters';
 
 export const ImpresoView: React.FC = () => {
   const { data, regresarAPorImprimir } = useVindexStore();
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState<string>('ALL');
+  const [reprintOrder, setReprintOrder] = useState<Pedido | null>(null);
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getLocalTodayIso();
 
   const printedOrders = useMemo(
     () =>
@@ -213,7 +216,7 @@ export const ImpresoView: React.FC = () => {
                 {ord.etapa !== 'Entregado' && (
                   <button
                     type="button"
-                    onClick={() => regresarAPorImprimir(ord.id)}
+                    onClick={() => setReprintOrder(ord)}
                     className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-neutral-200 bg-white text-xs font-semibold text-[#282829] hover:bg-neutral-50 inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
@@ -227,6 +230,16 @@ export const ImpresoView: React.FC = () => {
           ))}
         </div>
       )}
+
+      <ReprintModal
+        open={Boolean(reprintOrder)}
+        folio={reprintOrder?.folio || ''}
+        tituloTrabajo={reprintOrder?.tituloTrabajo || ''}
+        onConfirm={(motivo) => {
+          if (reprintOrder) regresarAPorImprimir(reprintOrder.id, motivo);
+        }}
+        onClose={() => setReprintOrder(null)}
+      />
     </div>
   );
 };

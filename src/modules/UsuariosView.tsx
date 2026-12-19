@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Lock, Pencil, Plus, Search, Trash2, UserCog, X } from 'lucide-react';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useVindexStore } from '../context/VindexStoreContext';
 import { MODULE_LABELS, ROLES_CONFIG, ROLE_MAP } from '../data/seedData';
 import type { ModuleId, RoleId, Usuario } from '../types/vindex';
@@ -11,6 +12,7 @@ export const UsuariosView: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'Activo' | 'Inactivo'>('ALL');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Usuario | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<Usuario | null>(null);
 
   const [form, setForm] = useState<{
     nombre: string;
@@ -98,7 +100,7 @@ export const UsuariosView: React.FC = () => {
             </span>
           </h1>
           <p className="text-sm text-neutral-500 mt-0.5">
-            Da acceso a tu equipo y configura qué módulos puede operar cada rol.
+            Configura el equipo y los módulos visibles de cada rol (los cambios se reflejan en el menú al instante).
           </p>
         </div>
 
@@ -213,7 +215,7 @@ export const UsuariosView: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={() => deleteUsuario(u.id)}
+                            onClick={() => setConfirmDelete(u)}
                             className="p-2 rounded-lg text-neutral-500 hover:bg-red-50 hover:text-red-600 cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -354,6 +356,15 @@ export const UsuariosView: React.FC = () => {
           </form>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        title="Eliminar usuario"
+        description={`¿Seguro que deseas eliminar la cuenta de ${confirmDelete?.nombre} (@${confirmDelete?.username})?`}
+        onConfirm={() => {
+          if (confirmDelete) deleteUsuario(confirmDelete.id);
+        }}
+        onClose={() => setConfirmDelete(null)}
+      />
     </div>
   );
 };

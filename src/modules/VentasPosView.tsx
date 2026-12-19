@@ -1,8 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { History, Minus, Plus, Search, ShoppingBag, ShoppingCart, Trash2, X } from 'lucide-react';
+import {
+  History,
+  Minus,
+  Plus,
+  Printer,
+  Search,
+  ShoppingBag,
+  ShoppingCart,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { TicketModal } from '../components/TicketModal';
 import { useVindexStore } from '../context/VindexStoreContext';
 import type { VentaItem, VentaPos } from '../types/vindex';
-import { formatCurrency, formatShortDate } from '../utils/formatters';
+import { formatCurrency, formatShortDate, getLocalTodayIso } from '../utils/formatters';
 
 interface PosTab {
   id: string;
@@ -13,7 +25,7 @@ interface PosTab {
 }
 
 export const VentasPosView: React.FC = () => {
-  const { data, addVenta } = useVindexStore();
+  const { data, addVenta, deleteVenta } = useVindexStore();
   const [tabs, setTabs] = useState<PosTab[]>([
     {
       id: 'tab-1',
@@ -28,6 +40,8 @@ export const VentasPosView: React.FC = () => {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [metodoPago, setMetodoPago] = useState<VentaPos['metodoPago']>('Efectivo');
+  const [ticketVenta, setTicketVenta] = useState<VentaPos | null>(null);
+  const [confirmCancelVenta, setConfirmCancelVenta] = useState<VentaPos | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
@@ -49,6 +63,7 @@ export const VentasPosView: React.FC = () => {
   const matchingProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.productos.filter((p) => {
+      if (p.estado !== 'Disponible') return false;
       if (!q) return p.tipo === 'Venta rápida';
       return p.nombre.toLowerCase().includes(q) || p.tecnica.toLowerCase().includes(q);
     });
@@ -91,8 +106,8 @@ export const VentasPosView: React.FC = () => {
 
   const handleCheckout = () => {
     if (activeTab.items.length === 0) return;
-    addVenta({
-      fecha: new Date().toISOString().slice(0, 10),
+    const created = addVenta({
+      fecha: getLocalTodayIso(),
       clienteNombre: activeTab.clienteNombre,
       items: activeTab.items,
       requiereFactura: activeTab.requiereFactura,
@@ -103,6 +118,7 @@ export const VentasPosView: React.FC = () => {
     });
     updateActiveTab((tab) => ({ ...tab, items: [], requiereFactura: false }));
     setCheckoutOpen(false);
+    setTicketVenta(created);
   };
 
   const addNewTab = () => {
@@ -444,8 +460,29 @@ export const VentasPosView: React.FC = () => {
                         {formatShortDate(v.fecha)} · {v.metodoPago} · {v.items.length} artículos
                       </div>
                     </div>
-                    <div className="font-mono-num font-bold text-emerald-700">
-                      {formatCurrency(v.total)}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="font-mono-num font-bold text-emerald-700 mr-1">
+                        {formatCurrency(v.total)}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHistoryOpen(false);
+                          setTicketVenta(v);
+                        }}
+                        className="p-2 rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-[#282829] cursor-pointer"
+                        title="Ver / Imprimir ticket"
+                      >
+                        <Printer className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmCancelVenta(v)}
+                        className="p-2 rounded-lg text-neutral-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                        title="Cancelar venta"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
                 ))
@@ -454,6 +491,23 @@ export const VentasPosView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <TicketModal
+        venta={ticketVenta}
+        config={data.config}
+        onClose={() => setTicketVenta(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmCancelVenta)}
+        title="Cancelar venta"
+        description={`¿Seguro que deseas cancelar la venta ${confirmCancelVenta?.folio} por ${formatCurrency(confirmCancelVenta?.total || 0)}? También se eliminará el cobro registrado en Pagos y Dashboard.`}
+        confirmLabel="Cancelar venta"
+        onConfirm={() => {
+          if (confirmCancelVenta) deleteVenta(confirmCancelVenta.id);
+        }}
+        onClose={() => setConfirmCancelVenta(null)}
+      />
     </div>
   );
 };

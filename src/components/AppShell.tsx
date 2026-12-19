@@ -54,8 +54,15 @@ const MODULE_ICONS: Record<ModuleId, React.FC<{ className?: string }>> = {
 };
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { activeRole, activeModule, setActiveModule, logout, data, hasSampleData } =
-    useVindexStore();
+  const {
+    activeRole,
+    activeModule,
+    effectiveRoleModules,
+    setActiveModule,
+    logout,
+    data,
+    hasSampleData,
+  } = useVindexStore();
   const { canNativeInstall, isInstalled, isIOS, isAndroid, triggerInstall } = usePWAInstall();
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -66,7 +73,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   if (!activeRole) return null;
 
   const roleDef = ROLE_MAP[activeRole];
-  const allowedModules = roleDef.modules;
+  const allowedModules = effectiveRoleModules.length > 0 ? effectiveRoleModules : roleDef.modules;
 
   // Primary navigation modules vs footer items (Configuración)
   const mainNavModules = allowedModules.filter((m) => m !== 'configuracion');

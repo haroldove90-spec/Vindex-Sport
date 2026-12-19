@@ -130,12 +130,23 @@ export const ConfiguracionView: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-neutral-600 mb-1">
-                    WhatsApp / Teléfono
+                    WhatsApp
                   </label>
                   <input
                     type="text"
                     value={draft.whatsapp}
                     onChange={(e) => setDraft({ ...draft, whatsapp: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 text-sm font-mono-num"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                    Teléfono (hoja membretada)
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.telefono}
+                    onChange={(e) => setDraft({ ...draft, telefono: e.target.value })}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 text-sm font-mono-num"
                   />
                 </div>

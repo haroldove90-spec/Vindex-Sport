@@ -6,14 +6,16 @@ import {
   ChevronLeft,
   ChevronRight,
   CreditCard,
+  Download,
   Plus,
   Search,
   Trash2,
   X,
 } from 'lucide-react';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useVindexStore } from '../context/VindexStoreContext';
 import type { Pago } from '../types/vindex';
-import { formatCurrency, formatShortDate } from '../utils/formatters';
+import { downloadCSV, formatCurrency, formatShortDate, getLocalTodayIso } from '../utils/formatters';
 
 const MONTH_NAMES = [
   'Enero',
@@ -31,13 +33,23 @@ const MONTH_NAMES = [
 ];
 
 export const PagosView: React.FC = () => {
-  const { data, activeRole, addPago, deletePago } = useVindexStore();
+  const {
+    data,
+    activeRole,
+    activeAuthorName,
+    activeClientId,
+    setActiveClientId,
+    addPago,
+    deletePago,
+  } = useVindexStore();
+  const now = new Date();
   const [search, setSearch] = useState('');
-  const [year, setYear] = useState(2026);
-  const [month, setMonth] = useState(11);
+  const [year, setYear] = useState(now.getFullYear());
+  const [month, setMonth] = useState(now.getMonth());
   const [filterByMonth, setFilterByMonth] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
   const [corteOpen, setCorteOpen] = useState(false);
+  const [confirmDeletePago, setConfirmDeletePago] = useState<Pago | null>(null);
 
   const isClient = activeRole === 'cliente';
   const monthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
@@ -54,9 +66,25 @@ export const PagosView: React.FC = () => {
     monto: 500,
   });
 
+  const activeClientObj = useMemo(
+    () => data.clientes.find((c) => c.id === activeClientId) || null,
+    [data.clientes, activeClientId]
+  );
+
+  const clientPedidoIds = useMemo(() => {
+    if (!isClient) return null;
+    return new Set(data.pedidos.filter((p) => p.clienteId === activeClientId).map((p) => p.id));
+  }, [isClient, data.pedidos, activeClientId]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.pagos.filter((p) => {
+      if (isClient) {
+        const matchesPed = clientPedidoIds?.has(p.pedidoId);
+        const matchesName =
+          activeClientObj && p.clienteNombre.toLowerCase() === activeClientObj.nombre.toLowerCase();
+        if (!matchesPed && !matchesName) return false;
+      }
       if (filterByMonth && !p.fecha.startsWith(monthKey)) return false;
       if (!q) return true;
       return (
@@ -65,7 +93,7 @@ export const PagosView: React.FC = () => {
         p.trabajo.toLowerCase().includes(q)
       );
     });
-  }, [data.pagos, search, filterByMonth, monthKey]);
+  }, [data.pagos, isClient, clientPedidoIds, activeClientObj, search, filterByMonth, monthKey]);
 
   const totals = useMemo(() => {
     const total = filtered.reduce((s, p) => s + p.monto, 0);
@@ -96,25 +124,64 @@ export const PagosView: React.FC = () => {
     setMonth(d.getMonth());
   };
 
+  const selectedPedidoForPago = useMemo(
+    () => data.pedidos.find((p) => p.id === form.pedidoId) || null,
+    [data.pedidos, form.pedidoId]
+  );
+
+  const selectedPedidoSaldo = selectedPedidoForPago
+    ? Math.max(0, selectedPedidoForPago.total - selectedPedidoForPago.pagado)
+    : null;
+
+  const openAddModal = () => {
+    const pendingOrder = data.pedidos.find((p) => p.total - p.pagado > 0) || data.pedidos[0];
+    const defaultSaldo = pendingOrder ? Math.max(0, pendingOrder.total - pendingOrder.pagado) : 500;
+    setForm({
+      pedidoId: pendingOrder?.id || '',
+      tipo: 'Abono',
+      metodo: 'Efectivo',
+      monto: defaultSaldo > 0 ? defaultSaldo : 500,
+    });
+    setAddOpen(true);
+  };
+
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
     const ped = data.pedidos.find((p) => p.id === form.pedidoId);
-    const today = new Date().toISOString().slice(0, 10);
-    const saldo = ped ? Math.max(0, ped.total - (ped.pagado + form.monto)) : 0;
+    const maxAllowed = ped ? Math.max(0, ped.total - ped.pagado) : form.monto;
+    const montoFinal = ped && maxAllowed > 0 ? Math.min(form.monto, maxAllowed) : form.monto;
+    if (montoFinal <= 0) return;
 
     addPago({
-      fecha: today,
+      fecha: getLocalTodayIso(),
       pedidoId: ped?.id || 'directo',
       folio: ped?.folio || 'DIRECTO',
       clienteNombre: ped?.clienteNombre || 'Cliente Mostrador',
       trabajo: ped?.tituloTrabajo || 'Pago directo',
-      tipo: form.tipo,
+      tipo: ped && montoFinal >= maxAllowed && maxAllowed > 0 ? 'Liquidación' : form.tipo,
       metodo: form.metodo,
-      monto: form.monto,
-      saldoRestante: saldo,
-      registradoPor: activeRole === 'ventas' ? 'Ventas' : 'admin',
+      monto: montoFinal,
+      registradoPor: activeAuthorName,
     });
     setAddOpen(false);
+  };
+
+  const handleExportCSV = () => {
+    downloadCSV(
+      'vindex-pagos.csv',
+      ['Fecha', 'Folio', 'Cliente', 'Trabajo', 'Tipo', 'Método', 'Monto', 'Saldo restante', 'Registrado por'],
+      filtered.map((p) => [
+        p.fecha,
+        p.folio,
+        p.clienteNombre,
+        p.trabajo,
+        p.tipo,
+        p.metodo,
+        p.monto,
+        p.saldoRestante,
+        p.registradoPor,
+      ])
+    );
   };
 
   return (
@@ -135,8 +202,31 @@ export const PagosView: React.FC = () => {
           </p>
         </div>
 
-        {!isClient && (
+        {isClient ? (
+          data.clientes.length > 0 && (
+            <select
+              value={activeClientId}
+              onChange={(e) => setActiveClientId(e.target.value)}
+              className="min-h-[42px] px-3 py-2 rounded-xl border border-neutral-200 bg-white text-sm font-medium text-[#282829] self-start sm:self-auto"
+              aria-label="Seleccionar cliente"
+            >
+              {data.clientes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nombre}
+                </option>
+              ))}
+            </select>
+          )
+        ) : (
           <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleExportCSV}
+              className="min-h-[42px] px-3.5 py-2 rounded-xl border border-neutral-200 bg-white text-sm font-medium text-[#282829] hover:bg-neutral-50 flex items-center gap-2 whitespace-nowrap cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span className="hidden sm:inline">Exportar</span>
+            </button>
             <button
               type="button"
               onClick={() => setCorteOpen(true)}
@@ -147,7 +237,7 @@ export const PagosView: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setAddOpen(true)}
+              onClick={openAddModal}
               className="min-h-[42px] px-4 py-2 rounded-xl bg-[#282829] text-white text-sm font-medium hover:bg-black flex items-center gap-2 whitespace-nowrap cursor-pointer"
             >
               <Plus className="w-4 h-4" />
@@ -315,7 +405,7 @@ export const PagosView: React.FC = () => {
                       <td className="py-3.5 pl-4 text-right">
                         <button
                           type="button"
-                          onClick={() => deletePago(p.id)}
+                          onClick={() => setConfirmDeletePago(p)}
                           className="p-2 rounded-lg text-neutral-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
                           title="Eliminar pago"
                         >
@@ -401,13 +491,27 @@ export const PagosView: React.FC = () => {
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-neutral-600 mb-1">
-                  Monto recibido (MXN)
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-neutral-600">
+                    Monto recibido (MXN)
+                  </label>
+                  {selectedPedidoSaldo !== null && selectedPedidoSaldo > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm({ ...form, tipo: 'Liquidación', monto: selectedPedidoSaldo })
+                      }
+                      className="text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer tabular-nums"
+                    >
+                      Liquidar saldo ({formatCurrency(selectedPedidoSaldo)})
+                    </button>
+                  )}
+                </div>
                 <input
                   required
                   type="number"
                   min={1}
+                  max={selectedPedidoSaldo !== null && selectedPedidoSaldo > 0 ? selectedPedidoSaldo : undefined}
                   step="0.01"
                   value={form.monto}
                   onChange={(e) => setForm({ ...form, monto: Number(e.target.value) })}
@@ -488,6 +592,15 @@ export const PagosView: React.FC = () => {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(confirmDeletePago)}
+        title="Eliminar pago"
+        description={`¿Seguro que deseas eliminar el pago de ${formatCurrency(confirmDeletePago?.monto || 0)} (${confirmDeletePago?.folio})? Los saldos del pedido se recalcularán automáticamente.`}
+        onConfirm={() => {
+          if (confirmDeletePago) deletePago(confirmDeletePago.id);
+        }}
+        onClose={() => setConfirmDeletePago(null)}
+      />
     </div>
   );
 };

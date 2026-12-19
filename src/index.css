@@ -40,3 +40,23 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .vindex-print-ticket,
+  .vindex-print-ticket * {
+    visibility: visible;
+  }
+  .vindex-print-ticket {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    max-width: 340px;
+    margin: 0 auto;
+    right: 0;
+  }
+}
+

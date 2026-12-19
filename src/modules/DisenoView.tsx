@@ -10,16 +10,21 @@ import {
 } from 'lucide-react';
 import { AnotacionesCard } from '../components/AnotacionesCard';
 import { useVindexStore } from '../context/VindexStoreContext';
-import { formatShortDate } from '../utils/formatters';
+import {
+  formatShortDate,
+  getLocalDateOffsetIso,
+  getLocalTodayIso,
+  isPrintableTecnica,
+} from '../utils/formatters';
 
 export const DisenoView: React.FC = () => {
-  const { data, updatePedido } = useVindexStore();
+  const { data, updatePedido, cambiarEtapaPedido } = useVindexStore();
   const [tab, setTab] = useState<'todo' | 'done'>('todo');
   const [search, setSearch] = useState('');
   const [techFilter, setTechFilter] = useState('ALL');
 
-  const todayIso = '2026-12-18';
-  const tomorrowIso = '2026-12-19';
+  const todayIso = getLocalTodayIso();
+  const tomorrowIso = getLocalDateOffsetIso(1);
 
   const todoOrders = useMemo(
     () => data.pedidos.filter((p) => p.etapa === 'Diseño'),
@@ -53,21 +58,20 @@ export const DisenoView: React.FC = () => {
       .sort((a, b) => a.fechaEntrega.localeCompare(b.fechaEntrega));
   }, [tab, todoOrders, doneOrders, search, techFilter]);
 
-  const handleUploadSlot = (id: string, current: number, required: number) => {
+  const handleUploadSlot = (id: string, existingFiles: string[], current: number, required: number) => {
     const next = Math.min(required, current + 1);
+    const newFile = `arte_${id}_v${next}.pdf`;
     updatePedido(id, {
       disenosSubidos: next,
-      disenoArchivos: [`arte_${id}_v${next}.pdf`],
+      disenoArchivos: existingFiles.includes(newFile)
+        ? existingFiles
+        : [...existingFiles, newFile],
     });
   };
 
   const handleFinishDesign = (id: string, tecnica: string) => {
-    const isPrintable =
-      tecnica === 'Sublimación' || tecnica === 'DTF' || tecnica === 'Vinil Textil';
-    updatePedido(id, {
-      etapa: isPrintable ? 'Por imprimir' : 'Producción general',
-      sublimacionEstado: 'Por imprimir',
-    });
+    const target = isPrintableTecnica(tecnica) ? 'Por imprimir' : 'Producción general';
+    cambiarEtapaPedido(id, target);
   };
 
   const techniques = Array.from(new Set(todoOrders.map((o) => o.tecnica)));
@@ -247,7 +251,12 @@ export const DisenoView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() =>
-                        handleUploadSlot(ord.id, ord.disenosSubidos, ord.disenosRequeridos)
+                        handleUploadSlot(
+                          ord.id,
+                          ord.disenoArchivos,
+                          ord.disenosSubidos,
+                          ord.disenosRequeridos
+                        )
                       }
                       className="min-h-[40px] px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50 text-amber-900 text-xs font-semibold hover:bg-amber-100 flex items-center gap-2 cursor-pointer"
                     >

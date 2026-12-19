@@ -5,6 +5,7 @@ import type {
   AnotacionPedido,
   BusinessConfig,
   Cliente,
+  EtapaPedido,
   Gasto,
   ModuleId,
   Pago,
@@ -15,6 +16,7 @@ import type {
   VentaPos,
   VindexStoreData,
 } from '../types/vindex';
+import { getLocalTodayIso, isPrintableTecnica } from '../utils/formatters';
 
 const STORAGE_KEY = 'vindex_sport_db_v1';
 const SAMPLE_CLEARED_KEY = 'vindex_sample_data_cleared';
@@ -22,6 +24,10 @@ const SAMPLE_CLEARED_KEY = 'vindex_sample_data_cleared';
 interface VindexContextValue {
   activeRole: RoleId | null;
   activeModule: ModuleId;
+  activeAuthorName: string;
+  activeClientId: string;
+  setActiveClientId: (clientId: string) => void;
+  effectiveRoleModules: ModuleId[];
   selectRole: (role: RoleId) => void;
   logout: () => void;
   setActiveModule: (module: ModuleId) => void;
@@ -30,25 +36,32 @@ interface VindexContextValue {
   hasSampleData: boolean;
   clearSampleData: () => Promise<SupabaseCleanupResult>;
   // CRUD Clientes
-  addCliente: (cliente: Omit<Cliente, 'id' | 'fechaRegistro'>) => void;
+  addCliente: (cliente: Omit<Cliente, 'id' | 'fechaRegistro'>) => Cliente;
   updateCliente: (id: string, patch: Partial<Cliente>) => void;
   deleteCliente: (id: string) => void;
   // CRUD Productos
-  addProducto: (producto: Omit<Producto, 'id'>) => void;
+  addProducto: (producto: Omit<Producto, 'id'>) => Producto;
   updateProducto: (id: string, patch: Partial<Producto>) => void;
   deleteProducto: (id: string) => void;
   // CRUD Pedidos y sincronización
-  addPedido: (pedido: Omit<Pedido, 'id' | 'folio'>) => void;
+  addPedido: (pedido: Omit<Pedido, 'id' | 'folio'>, metodoAnticipo?: Pago['metodo']) => void;
   updatePedido: (id: string, patch: Partial<Pedido>) => void;
   deletePedido: (id: string) => void;
-  addAnotacion: (pedidoId: string, texto: string, especial?: boolean) => void;
+  cambiarEtapaPedido: (
+    pedidoId: string,
+    nuevaEtapa: EtapaPedido,
+    opciones?: { motivo?: string; rolloPapel?: string; especial?: boolean; omitirNota?: boolean }
+  ) => void;
+  addAnotacion: (pedidoId: string, texto: string, especial?: boolean, interna?: boolean) => void;
+  deleteAnotacion: (pedidoId: string, noteId: string) => void;
   marcarImpreso: (pedidoId: string, rolloPapel?: string) => void;
   regresarAPorImprimir: (pedidoId: string, motivo?: string) => void;
   // CRUD Pagos
-  addPago: (pago: Omit<Pago, 'id'>) => void;
+  addPago: (pago: Omit<Pago, 'id' | 'saldoRestante'>) => void;
   deletePago: (id: string) => void;
   // Ventas POS
-  addVenta: (venta: Omit<VentaPos, 'id' | 'folio'>) => void;
+  addVenta: (venta: Omit<VentaPos, 'id' | 'folio'>) => VentaPos;
+  deleteVenta: (ventaId: string) => void;
   // Gastos
   addGasto: (gasto: Omit<Gasto, 'id'>) => void;
   deleteGasto: (id: string) => void;
@@ -62,6 +75,56 @@ interface VindexContextValue {
 
 const VindexStoreContext = createContext<VindexContextValue | null>(null);
 
+/**
+ * Recalcula `pagado` en cada pedido (cuando tiene pagos asociados) y el
+ * `saldoRestante` cronológico en cada movimiento de `pagos` para evitar
+ * saldos congelados tras agregar, liquidar o eliminar abonos.
+ */
+function recalculateBalances(
+  pedidos: Pedido[],
+  pagos: Pago[]
+): { pedidos: Pedido[]; pagos: Pago[] } {
+  const pedidoMap = new Map(pedidos.map((p) => [p.id, p]));
+  const totalPagadoByPedido = new Map<string, number>();
+
+  // Ordenar pagos de más antiguo a más reciente para calcular saldo acumulado
+  const ordered = [...pagos].sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const recalculatedSaldoByPagoId = new Map<string, number>();
+
+  for (const pago of ordered) {
+    const ped = pedidoMap.get(pago.pedidoId);
+    if (!ped) {
+      recalculatedSaldoByPagoId.set(pago.id, pago.tipo === 'Venta mostrador' ? 0 : pago.saldoRestante);
+      continue;
+    }
+    const prevPaid = totalPagadoByPedido.get(ped.id) || 0;
+    const nextPaid = prevPaid + pago.monto;
+    totalPagadoByPedido.set(ped.id, nextPaid);
+    recalculatedSaldoByPagoId.set(pago.id, Math.max(0, ped.total - nextPaid));
+  }
+
+  const nextPagos = pagos.map((p) => ({
+    ...p,
+    saldoRestante: recalculatedSaldoByPagoId.has(p.id)
+      ? recalculatedSaldoByPagoId.get(p.id)!
+      : p.saldoRestante,
+  }));
+
+  const nextPedidos = pedidos.map((ped) => {
+    if (totalPagadoByPedido.has(ped.id)) {
+      return { ...ped, pagado: totalPagadoByPedido.get(ped.id)! };
+    }
+    // Si el pedido no tiene ningún pago en la tabla, el pagado real es 0
+    const hadAnyPago = pagos.some((p) => p.pedidoId === ped.id);
+    if (!hadAnyPago && ped.pagado > 0) {
+      return { ...ped, pagado: 0 };
+    }
+    return ped;
+  });
+
+  return { pedidos: nextPedidos, pagos: nextPagos };
+}
+
 function loadInitialStore(): { store: VindexStoreData; cleared: boolean } {
   try {
     const isCleared = localStorage.getItem(SAMPLE_CLEARED_KEY) === 'true';
@@ -72,22 +135,44 @@ function loadInitialStore(): { store: VindexStoreData; cleared: boolean } {
         ...p,
         anotaciones: Array.isArray(p.anotaciones) ? p.anotaciones : [],
       }));
-      if (isCleared) {
-        return {
-          cleared: true,
-          store: {
-            config: parsed.config || EMPTY_DATA.config,
-            clientes: (parsed.clientes || []).filter((c) => !c.isSample),
-            productos: (parsed.productos || []).filter((p) => !p.isSample),
-            pedidos: normalizedPedidos.filter((p) => !p.isSample),
-            pagos: (parsed.pagos || []).filter((p) => !p.isSample),
-            ventas: (parsed.ventas || []).filter((v) => !v.isSample),
-            gastos: (parsed.gastos || []).filter((g) => !g.isSample),
-            usuarios: (parsed.usuarios || []).filter((u) => !u.isSample),
-          },
-        };
-      }
-      return { cleared: false, store: { ...parsed, pedidos: normalizedPedidos } };
+      const baseClientes = isCleared
+        ? (parsed.clientes || []).filter((c) => !c.isSample)
+        : parsed.clientes || [];
+      const baseProductos = isCleared
+        ? (parsed.productos || []).filter((p) => !p.isSample)
+        : parsed.productos || [];
+      const basePedidos = isCleared
+        ? normalizedPedidos.filter((p) => !p.isSample)
+        : normalizedPedidos;
+      const basePagos = isCleared
+        ? (parsed.pagos || []).filter((p) => !p.isSample)
+        : parsed.pagos || [];
+      const baseVentas = isCleared
+        ? (parsed.ventas || []).filter((v) => !v.isSample)
+        : parsed.ventas || [];
+      const baseGastos = isCleared
+        ? (parsed.gastos || []).filter((g) => !g.isSample)
+        : parsed.gastos || [];
+      const baseUsuarios = isCleared
+        ? (parsed.usuarios || []).filter((u) => !u.isSample)
+        : parsed.usuarios || [];
+
+      const safeUsuarios =
+        isCleared && baseUsuarios.length === 0 ? EMPTY_DATA.usuarios : baseUsuarios;
+
+      return {
+        cleared: isCleared,
+        store: {
+          config: parsed.config || EMPTY_DATA.config,
+          clientes: baseClientes,
+          productos: baseProductos,
+          pedidos: basePedidos,
+          pagos: basePagos,
+          ventas: baseVentas,
+          gastos: baseGastos,
+          usuarios: safeUsuarios,
+        },
+      };
     }
     if (isCleared) {
       return { cleared: true, store: EMPTY_DATA };
@@ -104,6 +189,9 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [sampleCleared, setSampleCleared] = useState<boolean>(initial.cleared);
   const [activeRole, setActiveRole] = useState<RoleId | null>(null);
   const [activeModule, setActiveModule] = useState<ModuleId>('dashboard');
+  const [activeClientId, setActiveClientId] = useState<string>(
+    initial.store.clientes[0]?.id || ''
+  );
 
   useEffect(() => {
     try {
@@ -112,6 +200,15 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       // Ignore storage quota errors
     }
   }, [data]);
+
+  // Mantener activeClientId sincronizado si el cliente activo se elimina
+  useEffect(() => {
+    if (activeClientId && !data.clientes.some((c) => c.id === activeClientId)) {
+      setActiveClientId(data.clientes[0]?.id || '');
+    } else if (!activeClientId && data.clientes.length > 0) {
+      setActiveClientId(data.clientes[0].id);
+    }
+  }, [data.clientes, activeClientId]);
 
   const hasSampleData = useMemo(() => {
     return (
@@ -125,9 +222,45 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     );
   }, [data]);
 
+  // Módulos efectivos respetando permisos configurados en Usuarios para ese rol
+  const effectiveRoleModules = useMemo<ModuleId[]>(() => {
+    if (!activeRole) return [];
+    const baseModules = ROLE_MAP[activeRole].modules;
+    if (activeRole === 'admin' || activeRole === 'cliente') {
+      return baseModules;
+    }
+    const matchingActiveUsers = data.usuarios.filter(
+      (u) => u.rol === activeRole && u.estado === 'Activo'
+    );
+    if (matchingActiveUsers.length === 0) return baseModules;
+    const union = new Set<ModuleId>();
+    for (const u of matchingActiveUsers) {
+      for (const mod of u.permisos) union.add(mod);
+    }
+    return union.size > 0 ? Array.from(union) : baseModules;
+  }, [activeRole, data.usuarios]);
+
+  const activeAuthorName = useMemo(() => {
+    if (!activeRole) return 'Administración';
+    if (activeRole === 'cliente') {
+      const cli = data.clientes.find((c) => c.id === activeClientId);
+      return cli ? cli.nombre : 'Cliente';
+    }
+    return ROLE_MAP[activeRole].name;
+  }, [activeRole, activeClientId, data.clientes]);
+
   const selectRole = (role: RoleId) => {
     setActiveRole(role);
-    setActiveModule(ROLE_MAP[role].defaultModule);
+    const matchingActiveUsers = data.usuarios.filter(
+      (u) => u.rol === role && u.estado === 'Activo'
+    );
+    let mods = ROLE_MAP[role].modules;
+    if (role !== 'admin' && role !== 'cliente' && matchingActiveUsers.length > 0) {
+      const union = Array.from(new Set(matchingActiveUsers.flatMap((u) => u.permisos)));
+      if (union.length > 0) mods = union;
+    }
+    const def = ROLE_MAP[role].defaultModule;
+    setActiveModule(mods.includes(def) ? def : mods[0] || def);
   };
 
   const logout = () => {
@@ -169,22 +302,52 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return await clearSampleRecordsInSupabase(sampleIdsByTable);
   };
 
-  const addCliente = (cliente: Omit<Cliente, 'id' | 'fechaRegistro'>) => {
-    const today = new Date().toISOString().slice(0, 10);
+  const getActiveAuthor = (): { autor: string; rol: RoleId; modulo: ModuleId } => {
+    const rol: RoleId = activeRole || 'admin';
+    return {
+      autor: activeAuthorName,
+      rol,
+      modulo: activeModule,
+    };
+  };
+
+  const addCliente = (cliente: Omit<Cliente, 'id' | 'fechaRegistro'>): Cliente => {
+    const today = getLocalTodayIso();
+    const created: Cliente = {
+      ...cliente,
+      id: `cli-${Date.now()}`,
+      fechaRegistro: today,
+      registradoPor: cliente.registradoPor || activeAuthorName,
+      isSample: false,
+    };
     setData((prev) => ({
       ...prev,
-      clientes: [
-        { ...cliente, id: `cli-${Date.now()}`, fechaRegistro: today, isSample: false },
-        ...prev.clientes,
-      ],
+      clientes: [created, ...prev.clientes],
     }));
+    return created;
   };
 
   const updateCliente = (id: string, patch: Partial<Cliente>) => {
-    setData((prev) => ({
-      ...prev,
-      clientes: prev.clientes.map((c) => (c.id === id ? { ...c, ...patch } : c)),
-    }));
+    setData((prev) => {
+      const nextClientes = prev.clientes.map((c) => (c.id === id ? { ...c, ...patch } : c));
+      const newName = patch.nombre;
+      if (!newName) {
+        return { ...prev, clientes: nextClientes };
+      }
+      const affectedPedidoIds = new Set(
+        prev.pedidos.filter((p) => p.clienteId === id).map((p) => p.id)
+      );
+      return {
+        ...prev,
+        clientes: nextClientes,
+        pedidos: prev.pedidos.map((p) =>
+          p.clienteId === id ? { ...p, clienteNombre: newName } : p
+        ),
+        pagos: prev.pagos.map((pag) =>
+          affectedPedidoIds.has(pag.pedidoId) ? { ...pag, clienteNombre: newName } : pag
+        ),
+      };
+    });
   };
 
   const deleteCliente = (id: string) => {
@@ -194,18 +357,40 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }));
   };
 
-  const addProducto = (producto: Omit<Producto, 'id'>) => {
+  const addProducto = (producto: Omit<Producto, 'id'>): Producto => {
+    const created: Producto = {
+      ...producto,
+      id: `prod-${Date.now()}`,
+      registradoPor: producto.registradoPor || activeAuthorName,
+      isSample: false,
+    };
     setData((prev) => ({
       ...prev,
-      productos: [{ ...producto, id: `prod-${Date.now()}`, isSample: false }, ...prev.productos],
+      productos: [created, ...prev.productos],
     }));
+    return created;
   };
 
   const updateProducto = (id: string, patch: Partial<Producto>) => {
-    setData((prev) => ({
-      ...prev,
-      productos: prev.productos.map((p) => (p.id === id ? { ...p, ...patch } : p)),
-    }));
+    setData((prev) => {
+      const nextProductos = prev.productos.map((p) => (p.id === id ? { ...p, ...patch } : p));
+      if (!patch.nombre && !patch.tecnica) {
+        return { ...prev, productos: nextProductos };
+      }
+      return {
+        ...prev,
+        productos: nextProductos,
+        pedidos: prev.pedidos.map((ped) =>
+          ped.productoId === id
+            ? {
+                ...ped,
+                productoNombre: patch.nombre || ped.productoNombre,
+                tecnica: patch.tecnica || ped.tecnica,
+              }
+            : ped
+        ),
+      };
+    });
   };
 
   const deleteProducto = (id: string) => {
@@ -215,50 +400,197 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }));
   };
 
-  const addPedido = (pedido: Omit<Pedido, 'id' | 'folio'>) => {
+  const addPedido = (
+    pedido: Omit<Pedido, 'id' | 'folio'>,
+    metodoAnticipo: Pago['metodo'] = 'Efectivo'
+  ) => {
+    const author = getActiveAuthor().autor;
     setData((prev) => {
       const nextNum =
         prev.pedidos.reduce((max, item) => {
           const n = parseInt(item.folio.replace(/\D/g, ''), 10);
           return Number.isNaN(n) ? max : Math.max(max, n);
         }, 0) + 1;
+      const newPedId = `ped-${Date.now()}`;
+      const newFolio = `P${nextNum}`;
+      const anticipoMonto = Math.max(0, Math.min(pedido.total, pedido.pagado || 0));
       const newPed: Pedido = {
         ...pedido,
-        id: `ped-${Date.now()}`,
-        folio: `P${nextNum}`,
+        id: newPedId,
+        folio: newFolio,
+        pagado: anticipoMonto,
+        anotaciones: pedido.anotaciones || [],
         isSample: false,
       };
+      const nextPedidos = [newPed, ...prev.pedidos];
+      let nextPagos = prev.pagos;
+      if (anticipoMonto > 0) {
+        const anticipoPago: Pago = {
+          id: `pag-ant-${Date.now()}`,
+          fecha: pedido.fechaInicio || getLocalTodayIso(),
+          pedidoId: newPedId,
+          folio: newFolio,
+          clienteNombre: pedido.clienteNombre,
+          trabajo: pedido.tituloTrabajo,
+          tipo: anticipoMonto >= pedido.total ? 'Liquidación' : 'Anticipo',
+          metodo: metodoAnticipo,
+          monto: anticipoMonto,
+          saldoRestante: Math.max(0, pedido.total - anticipoMonto),
+          registradoPor: author,
+          isSample: false,
+        };
+        nextPagos = [anticipoPago, ...prev.pagos];
+      }
+      const synced = recalculateBalances(nextPedidos, nextPagos);
       return {
         ...prev,
-        pedidos: [newPed, ...prev.pedidos],
+        pedidos: synced.pedidos,
+        pagos: synced.pagos,
       };
     });
   };
 
   const updatePedido = (id: string, patch: Partial<Pedido>) => {
-    setData((prev) => ({
-      ...prev,
-      pedidos: prev.pedidos.map((p) => (p.id === id ? { ...p, ...patch } : p)),
-    }));
+    setData((prev) => {
+      const nextPedidos = prev.pedidos.map((p) => (p.id === id ? { ...p, ...patch } : p));
+      if (typeof patch.total === 'number') {
+        const synced = recalculateBalances(nextPedidos, prev.pagos);
+        return { ...prev, pedidos: synced.pedidos, pagos: synced.pagos };
+      }
+      return { ...prev, pedidos: nextPedidos };
+    });
   };
 
   const deletePedido = (id: string) => {
     setData((prev) => ({
       ...prev,
       pedidos: prev.pedidos.filter((p) => p.id !== id),
+      pagos: prev.pagos.filter((pag) => pag.pedidoId !== id),
     }));
   };
 
-  const getActiveAuthor = (): { autor: string; rol: RoleId; modulo: ModuleId } => {
-    const rol: RoleId = activeRole || 'admin';
-    return {
-      autor: ROLE_MAP[rol].name,
-      rol,
-      modulo: activeModule,
-    };
+  const cambiarEtapaPedido = (
+    pedidoId: string,
+    nuevaEtapa: EtapaPedido,
+    opciones?: { motivo?: string; rolloPapel?: string; especial?: boolean; omitirNota?: boolean }
+  ) => {
+    const { autor, rol, modulo } = getActiveAuthor();
+    const now = new Date().toISOString();
+
+    setData((prev) => ({
+      ...prev,
+      pedidos: prev.pedidos.map((p) => {
+        if (p.id !== pedidoId) return p;
+
+        const printable = isPrintableTecnica(p.tecnica);
+        const patch: Partial<Pedido> = { etapa: nuevaEtapa };
+        let autoTexto = `Etapa actualizada de ${p.etapa} a ${nuevaEtapa}.`;
+        let especial = Boolean(opciones?.especial);
+
+        if (nuevaEtapa === 'Diseño') {
+          if (printable) {
+            patch.sublimacionEstado = 'Por imprimir';
+            patch.fechaImpresion = undefined;
+            patch.impresoPor = undefined;
+          }
+          autoTexto = opciones?.motivo?.trim()
+            ? `Regresado a Diseño: ${opciones.motivo.trim()}`
+            : 'Trabajo regresado a Diseño.';
+        } else if (nuevaEtapa === 'Por imprimir') {
+          patch.sublimacionEstado = 'Por imprimir';
+          patch.fechaImpresion = undefined;
+          patch.impresoPor = undefined;
+          if (p.etapa === 'Diseño') {
+            autoTexto = 'Diseño terminado y enviado a cola Por imprimir.';
+          } else {
+            especial = true;
+            autoTexto = opciones?.motivo?.trim()
+              ? `Reimpresión solicitada: ${opciones.motivo.trim()}`
+              : 'Trabajo regresado a Por imprimir para reimpresión.';
+          }
+        } else if (nuevaEtapa === 'Sublimación y corte') {
+          if (opciones?.rolloPapel) patch.rolloPapel = opciones.rolloPapel;
+          if (p.sublimacionEstado === 'Por imprimir' || !p.fechaImpresion) {
+            patch.sublimacionEstado = 'Impreso';
+            patch.fechaImpresion = now;
+            patch.impresoPor = autor;
+          }
+          autoTexto = opciones?.rolloPapel
+            ? `Trabajo marcado como impreso (${opciones.rolloPapel}) y enviado a Sublimación y corte.`
+            : p.etapa === 'Por imprimir'
+              ? 'Trabajo marcado como impreso y enviado a Sublimación y corte.'
+              : `Trabajo movido a Sublimación y corte.`;
+        } else if (nuevaEtapa === 'Producción general') {
+          if (p.etapa === 'Diseño' && !printable) {
+            autoTexto = 'Diseño terminado y enviado a Producción general.';
+          } else if (printable && p.sublimacionEstado !== 'Listo') {
+            patch.sublimacionEstado = 'Listo';
+            patch.piezasCortadas = p.cantidad;
+          }
+        } else if (nuevaEtapa === 'Costura y empaque') {
+          if (printable) {
+            patch.sublimacionEstado = 'Listo';
+            patch.piezasCortadas = p.cantidad;
+            if (!p.fechaImpresion) {
+              patch.fechaImpresion = now;
+              patch.impresoPor = autor;
+            }
+          }
+          autoTexto =
+            p.etapa === 'Sublimación y corte'
+              ? `Sublimación y corte terminados (${p.cantidad}/${p.cantidad} pzas). Enviado a Costura y empaque.`
+              : `Trabajo movido a Costura y empaque.`;
+        } else if (nuevaEtapa === 'Terminado') {
+          if (printable) {
+            patch.sublimacionEstado = 'Listo';
+            patch.piezasCortadas = p.cantidad;
+            if (!p.fechaImpresion) {
+              patch.fechaImpresion = now;
+              patch.impresoPor = autor;
+            }
+          }
+          patch.costuraEstado = 'Listo';
+          patch.paquetes = p.cantidad;
+          autoTexto = `Trabajo terminado y empacado (${p.cantidad}/${p.cantidad} pzas). Listo para entrega.`;
+        } else if (nuevaEtapa === 'Entregado') {
+          if (printable) {
+            patch.sublimacionEstado = 'Listo';
+            patch.piezasCortadas = p.cantidad;
+            if (!p.fechaImpresion) {
+              patch.fechaImpresion = now;
+              patch.impresoPor = autor;
+            }
+          }
+          patch.costuraEstado = 'Listo';
+          patch.paquetes = p.cantidad;
+          autoTexto = 'Pedido marcado como entregado al cliente.';
+        }
+
+        if (opciones?.omitirNota) {
+          return { ...p, ...patch };
+        }
+
+        const autoNote: AnotacionPedido = {
+          id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          texto: autoTexto,
+          autor,
+          rol,
+          modulo,
+          fechaHora: now,
+          especial,
+          interna: false,
+        };
+
+        return {
+          ...p,
+          ...patch,
+          anotaciones: [autoNote, ...(p.anotaciones || [])],
+        };
+      }),
+    }));
   };
 
-  const addAnotacion = (pedidoId: string, texto: string, especial = false) => {
+  const addAnotacion = (pedidoId: string, texto: string, especial = false, interna = false) => {
     const clean = texto.trim();
     if (!clean) return;
     const { autor, rol, modulo } = getActiveAuthor();
@@ -270,6 +602,7 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       modulo,
       fechaHora: new Date().toISOString(),
       especial,
+      interna,
     };
     setData((prev) => ({
       ...prev,
@@ -279,139 +612,111 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }));
   };
 
-  const marcarImpreso = (pedidoId: string, rolloPapel?: string) => {
-    const { autor, rol, modulo } = getActiveAuthor();
-    const now = new Date().toISOString();
-    const autoNote: AnotacionPedido = {
-      id: `note-${Date.now()}-imp`,
-      texto: rolloPapel
-        ? `Trabajo marcado como impreso (${rolloPapel}) y enviado a Sublimación y corte.`
-        : 'Trabajo marcado como impreso y enviado a Sublimación y corte.',
-      autor,
-      rol,
-      modulo,
-      fechaHora: now,
-      especial: false,
-    };
+  const deleteAnotacion = (pedidoId: string, noteId: string) => {
     setData((prev) => ({
       ...prev,
       pedidos: prev.pedidos.map((p) =>
         p.id === pedidoId
-          ? {
-              ...p,
-              etapa: 'Sublimación y corte',
-              sublimacionEstado: 'Impreso',
-              fechaImpresion: now,
-              impresoPor: autor,
-              rolloPapel: rolloPapel || p.rolloPapel,
-              anotaciones: [autoNote, ...(p.anotaciones || [])],
-            }
+          ? { ...p, anotaciones: (p.anotaciones || []).filter((n) => n.id !== noteId) }
           : p
       ),
     }));
+  };
+
+  const marcarImpreso = (pedidoId: string, rolloPapel?: string) => {
+    cambiarEtapaPedido(pedidoId, 'Sublimación y corte', { rolloPapel });
   };
 
   const regresarAPorImprimir = (pedidoId: string, motivo?: string) => {
-    const { autor, rol, modulo } = getActiveAuthor();
-    const now = new Date().toISOString();
-    const autoNote: AnotacionPedido = {
-      id: `note-${Date.now()}-reimp`,
-      texto: motivo?.trim()
-        ? `Reimpresión solicitada: ${motivo.trim()}`
-        : 'Trabajo regresado a Por imprimir para reimpresión.',
-      autor,
-      rol,
-      modulo,
-      fechaHora: now,
-      especial: true,
-    };
-    setData((prev) => ({
-      ...prev,
-      pedidos: prev.pedidos.map((p) =>
-        p.id === pedidoId
-          ? {
-              ...p,
-              etapa: 'Por imprimir',
-              sublimacionEstado: 'Por imprimir',
-              fechaImpresion: undefined,
-              impresoPor: undefined,
-              anotaciones: [autoNote, ...(p.anotaciones || [])],
-            }
-          : p
-      ),
-    }));
+    cambiarEtapaPedido(pedidoId, 'Por imprimir', { motivo, especial: true });
   };
 
-  const addPago = (pago: Omit<Pago, 'id'>) => {
+  const addPago = (pago: Omit<Pago, 'id' | 'saldoRestante'>) => {
     setData((prev) => {
-      const updatedPedidos = prev.pedidos.map((ped) =>
-        ped.id === pago.pedidoId ? { ...ped, pagado: ped.pagado + pago.monto } : ped
-      );
+      const ped = prev.pedidos.find((p) => p.id === pago.pedidoId);
+      const provisionalSaldo = ped ? Math.max(0, ped.total - (ped.pagado + pago.monto)) : 0;
+      const newPago: Pago = {
+        ...pago,
+        id: `pag-${Date.now()}`,
+        saldoRestante: provisionalSaldo,
+        registradoPor: pago.registradoPor || activeAuthorName,
+        isSample: false,
+      };
+      const synced = recalculateBalances(prev.pedidos, [newPago, ...prev.pagos]);
       return {
         ...prev,
-        pedidos: updatedPedidos,
-        pagos: [{ ...pago, id: `pag-${Date.now()}`, isSample: false }, ...prev.pagos],
+        pedidos: synced.pedidos,
+        pagos: synced.pagos,
       };
     });
   };
 
   const deletePago = (id: string) => {
     setData((prev) => {
-      const target = prev.pagos.find((p) => p.id === id);
-      const updatedPedidos = target
-        ? prev.pedidos.map((ped) =>
-            ped.id === target.pedidoId
-              ? { ...ped, pagado: Math.max(0, ped.pagado - target.monto) }
-              : ped
-          )
-        : prev.pedidos;
+      const remainingPagos = prev.pagos.filter((p) => p.id !== id);
+      const synced = recalculateBalances(prev.pedidos, remainingPagos);
       return {
         ...prev,
-        pedidos: updatedPedidos,
-        pagos: prev.pagos.filter((p) => p.id !== id),
+        pedidos: synced.pedidos,
+        pagos: synced.pagos,
       };
     });
   };
 
-  const addVenta = (venta: Omit<VentaPos, 'id' | 'folio'>) => {
-    setData((prev) => {
-      const nextNum =
-        prev.ventas.reduce((max, item) => {
-          const n = parseInt(item.folio.replace(/\D/g, ''), 10);
-          return Number.isNaN(n) ? max : Math.max(max, n);
-        }, 100) + 1;
-      const newVenta: VentaPos = {
-        ...venta,
-        id: `vta-${Date.now()}`,
-        folio: `V-${nextNum}`,
-        isSample: false,
-      };
-      const newPago: Pago = {
-        id: `pag-vta-${Date.now()}`,
-        fecha: venta.fecha,
-        pedidoId: newVenta.id,
-        folio: newVenta.folio,
-        clienteNombre: venta.clienteNombre,
-        trabajo: `Venta mostrador (${venta.items.length} prod.)`,
-        tipo: 'Venta mostrador',
-        metodo: venta.metodoPago,
-        monto: venta.total,
-        saldoRestante: 0,
-        registradoPor: activeRole ? ROLE_MAP[activeRole].name : 'Ventas',
-        isSample: false,
-      };
-      return {
-        ...prev,
-        ventas: [newVenta, ...prev.ventas],
-        pagos: [newPago, ...prev.pagos],
-      };
-    });
+  const addVenta = (venta: Omit<VentaPos, 'id' | 'folio'>): VentaPos => {
+    const nextNum =
+      data.ventas.reduce((max, item) => {
+        const n = parseInt(item.folio.replace(/\D/g, ''), 10);
+        return Number.isNaN(n) ? max : Math.max(max, n);
+      }, 100) + 1;
+    const newVenta: VentaPos = {
+      ...venta,
+      id: `vta-${Date.now()}`,
+      folio: `V-${nextNum}`,
+      isSample: false,
+    };
+    const newPago: Pago = {
+      id: `pag-vta-${Date.now()}`,
+      fecha: venta.fecha,
+      pedidoId: newVenta.id,
+      folio: newVenta.folio,
+      clienteNombre: venta.clienteNombre,
+      trabajo: `Venta mostrador (${venta.items.length} prod.)`,
+      tipo: 'Venta mostrador',
+      metodo: venta.metodoPago,
+      monto: venta.total,
+      saldoRestante: 0,
+      registradoPor: activeAuthorName,
+      isSample: false,
+    };
+    setData((prev) => ({
+      ...prev,
+      ventas: [newVenta, ...prev.ventas],
+      pagos: [newPago, ...prev.pagos],
+    }));
+    return newVenta;
+  };
+
+  const deleteVenta = (ventaId: string) => {
+    setData((prev) => ({
+      ...prev,
+      ventas: prev.ventas.filter((v) => v.id !== ventaId),
+      pagos: prev.pagos.filter((p) => p.pedidoId !== ventaId),
+    }));
   };
 
   const addGasto = (gasto: Omit<Gasto, 'id'>) => {
     setData((prev) => ({
       ...prev,
-      gastos: [{ ...gasto, id: `gas-${Date.now()}`, isSample: false }, ...prev.gastos],
+      gastos: [
+        {
+          ...gasto,
+          id: `gas-${Date.now()}`,
+          registradoPor: gasto.registradoPor || activeAuthorName,
+          isSample: false,
+        },
+        ...prev.gastos,
+      ],
     }));
   };
 
@@ -455,6 +760,10 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       value={{
         activeRole,
         activeModule,
+        activeAuthorName,
+        activeClientId,
+        setActiveClientId,
+        effectiveRoleModules,
         selectRole,
         logout,
         setActiveModule,
@@ -471,12 +780,15 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
         addPedido,
         updatePedido,
         deletePedido,
+        cambiarEtapaPedido,
         addAnotacion,
+        deleteAnotacion,
         marcarImpreso,
         regresarAPorImprimir,
         addPago,
         deletePago,
         addVenta,
+        deleteVenta,
         addGasto,
         deleteGasto,
         addUsuario,

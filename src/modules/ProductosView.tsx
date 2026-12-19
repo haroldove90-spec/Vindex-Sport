@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Download, Pencil, Plus, Search, Shirt, Trash2, X } from 'lucide-react';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useVindexStore } from '../context/VindexStoreContext';
 import type { Producto } from '../types/vindex';
 import { downloadCSV, formatCurrency } from '../utils/formatters';
@@ -13,12 +14,14 @@ const TECHNIQUES: Producto['tecnica'][] = [
 ];
 
 export const ProductosView: React.FC = () => {
-  const { data, activeRole, addProducto, updateProducto, deleteProducto } = useVindexStore();
+  const { data, activeRole, activeAuthorName, addProducto, updateProducto, deleteProducto } =
+    useVindexStore();
   const [search, setSearch] = useState('');
   const [techFilter, setTechFilter] = useState<string>('ALL');
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'Sobre pedido' | 'Venta rápida'>('ALL');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Producto | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<Producto | null>(null);
 
   const isReadOnly = activeRole === 'cliente' || activeRole === 'diseno' || activeRole === 'produccion';
 
@@ -91,7 +94,7 @@ export const ProductosView: React.FC = () => {
     if (editing) {
       updateProducto(editing.id, form);
     } else {
-      addProducto({ ...form, registradoPor: 'admin' });
+      addProducto({ ...form, registradoPor: activeAuthorName });
     }
     setModalOpen(false);
   };
@@ -266,7 +269,7 @@ export const ProductosView: React.FC = () => {
                             </button>
                             <button
                               type="button"
-                              onClick={() => deleteProducto(p.id)}
+                              onClick={() => setConfirmDelete(p)}
                               className="p-2 rounded-lg text-neutral-500 hover:bg-red-50 hover:text-red-600 cursor-pointer"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -304,7 +307,7 @@ export const ProductosView: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => deleteProducto(p.id)}
+                          onClick={() => setConfirmDelete(p)}
                           className="p-1.5 text-neutral-500 hover:text-red-600"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -422,6 +425,21 @@ export const ProductosView: React.FC = () => {
                   />
                 </div>
               </div>
+              <div>
+                <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                  Estado (controla disponibilidad en POS)
+                </label>
+                <select
+                  value={form.estado}
+                  onChange={(e) =>
+                    setForm({ ...form, estado: e.target.value as Producto['estado'] })
+                  }
+                  className="w-full px-3 py-2.5 rounded-xl border border-neutral-200 bg-white text-sm"
+                >
+                  <option value="Disponible">Disponible</option>
+                  <option value="Agotado">Agotado</option>
+                </select>
+              </div>
             </div>
             <div className="px-5 py-3.5 bg-neutral-50 border-t border-neutral-100 flex justify-end gap-2">
               <button
@@ -441,6 +459,15 @@ export const ProductosView: React.FC = () => {
           </form>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        title="Eliminar producto"
+        description={`¿Seguro que deseas eliminar ${confirmDelete?.nombre} del catálogo?`}
+        onConfirm={() => {
+          if (confirmDelete) deleteProducto(confirmDelete.id);
+        }}
+        onClose={() => setConfirmDelete(null)}
+      />
     </div>
   );
 };

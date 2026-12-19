@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Calendar,
   ChevronLeft,
   ChevronRight,
@@ -29,16 +30,17 @@ const MONTH_NAMES = [
 ];
 
 const MiniSparkline: React.FC<{ color: string; values: number[] }> = ({ color, values }) => {
-  const max = Math.max(...values, 1);
-  const points = values
+  const safeValues = values.length >= 2 ? values : [0, 0];
+  const max = Math.max(...safeValues, 1);
+  const points = safeValues
     .map((v, idx) => {
-      const x = (idx / Math.max(values.length - 1, 1)) * 88;
+      const x = (idx / Math.max(safeValues.length - 1, 1)) * 88;
       const y = 26 - (v / max) * 20;
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(' ');
   const lastX = 88;
-  const lastY = 26 - ((values[values.length - 1] ?? 0) / max) * 20;
+  const lastY = 26 - ((safeValues[safeValues.length - 1] ?? 0) / max) * 20;
 
   return (
     <svg width="92" height="30" viewBox="0 0 92 30" className="shrink-0 overflow-visible">
@@ -55,13 +57,26 @@ const MiniSparkline: React.FC<{ color: string; values: number[] }> = ({ color, v
   );
 };
 
+function bucketByWeek(items: { date: string; value: number }[]): number[] {
+  const buckets = [0, 0, 0, 0];
+  for (const item of items) {
+    const day = parseInt(item.date.slice(8, 10), 10);
+    if (Number.isNaN(day)) continue;
+    const idx = day <= 7 ? 0 : day <= 14 ? 1 : day <= 21 ? 2 : 3;
+    buckets[idx] += item.value;
+  }
+  return buckets;
+}
+
 export const DashboardView: React.FC = () => {
   const { data, setActiveModule } = useVindexStore();
-  const [year, setYear] = useState(2026);
-  const [month, setMonth] = useState(11); // 0-indexed -> 11 = Diciembre
+  const now = new Date();
+  const [year, setYear] = useState(now.getFullYear());
+  const [month, setMonth] = useState(now.getMonth());
 
   const monthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
   const prevMonthDate = new Date(year, month - 1, 1);
+  const prevMonthKey = `${prevMonthDate.getFullYear()}-${String(prevMonthDate.getMonth() + 1).padStart(2, '0')}`;
   const prevMonthName = MONTH_NAMES[prevMonthDate.getMonth()];
 
   const stats = useMemo(() => {
@@ -70,6 +85,13 @@ export const DashboardView: React.FC = () => {
     const ventasMes = data.ventas.filter((v) => v.fecha.startsWith(monthKey));
     const pedidosMes = data.pedidos.filter((p) => p.fechaInicio.startsWith(monthKey));
     const clientesMes = data.clientes.filter((c) => c.fechaRegistro.startsWith(monthKey));
+
+    const prevIngresos = data.pagos
+      .filter((p) => p.fecha.startsWith(prevMonthKey))
+      .reduce((s, p) => s + p.monto, 0);
+    const prevGastos = data.gastos
+      .filter((g) => g.fecha.startsWith(prevMonthKey))
+      .reduce((s, g) => s + g.monto, 0);
 
     const ingresos = pagosMes.reduce((s, p) => s + p.monto, 0);
     const gastos = gastosMes.reduce((s, g) => s + g.monto, 0);
@@ -81,17 +103,40 @@ export const DashboardView: React.FC = () => {
     const retencionPct = ingresos > 0 ? Math.max(0, Math.round((utilidad / ingresos) * 100)) : 0;
     const gastosPct = ingresos > 0 ? Math.min(100, Math.round((gastos / ingresos) * 100)) : 0;
 
+    const ingresosTrend = bucketByWeek(pagosMes.map((p) => ({ date: p.fecha, value: p.monto })));
+    const gastosTrend = bucketByWeek(gastosMes.map((g) => ({ date: g.fecha, value: g.monto })));
+    const ventasTrend = bucketByWeek([
+      ...pedidosMes.map((p) => ({ date: p.fechaInicio, value: p.total })),
+      ...ventasMes.map((v) => ({ date: v.fecha, value: v.total })),
+    ]);
+    const pedidosTrend = bucketByWeek(pedidosMes.map((p) => ({ date: p.fechaInicio, value: 1 })));
+    const clientesTrend = bucketByWeek(
+      clientesMes.map((c) => ({ date: c.fechaRegistro, value: 1 }))
+    );
+
+    const urgentNotesOrders = data.pedidos.filter(
+      (p) => p.etapa !== 'Entregado' && (p.anotaciones || []).some((n) => n.especial)
+    ).length;
+
     return {
       ingresos,
       gastos,
+      prevIngresos,
+      prevGastos,
       utilidad,
       totalVentas,
       pedidosCount: pedidosMes.length,
       clientesCount: clientesMes.length,
       retencionPct,
       gastosPct,
+      ingresosTrend,
+      gastosTrend,
+      ventasTrend,
+      pedidosTrend,
+      clientesTrend,
+      urgentNotesOrders,
     };
-  }, [data, monthKey]);
+  }, [data, monthKey, prevMonthKey]);
 
   const shiftMonth = (delta: number) => {
     const d = new Date(year, month + delta, 1);
@@ -138,6 +183,29 @@ export const DashboardView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Urgent Notes Alert Strip */}
+      {stats.urgentNotesOrders > 0 && (
+        <button
+          type="button"
+          onClick={() => setActiveModule('pedidos')}
+          className="w-full bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-amber-100/70 transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm text-amber-900">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>
+              <strong className="tabular-nums">{stats.urgentNotesOrders}</strong>{' '}
+              {stats.urgentNotesOrders === 1
+                ? 'pedido activo tiene una anotación especial / urgente'
+                : 'pedidos activos tienen anotaciones especiales / urgentes'}
+              .
+            </span>
+          </div>
+          <span className="text-xs font-semibold text-amber-900 whitespace-nowrap shrink-0">
+            Revisar →
+          </span>
+        </button>
+      )}
 
       {/* Primary KPI Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -195,14 +263,11 @@ export const DashboardView: React.FC = () => {
                 <div className="font-display text-2xl font-bold text-[#282829] tabular-nums">
                   {formatCurrency(stats.ingresos)}
                 </div>
-                <p className="mt-1 text-xs text-neutral-500">
-                  {prevMonthName}: $0.00
+                <p className="mt-1 text-xs text-neutral-500 tabular-nums">
+                  {prevMonthName}: {formatCurrency(stats.prevIngresos)}
                 </p>
               </div>
-              <MiniSparkline
-                color="#16A34A"
-                values={[0, 0, stats.ingresos * 0.25, stats.ingresos * 0.6, stats.ingresos]}
-              />
+              <MiniSparkline color="#16A34A" values={stats.ingresosTrend} />
             </div>
           </button>
 
@@ -222,14 +287,11 @@ export const DashboardView: React.FC = () => {
                 <div className="font-display text-2xl font-bold text-[#282829] tabular-nums">
                   {formatCurrency(stats.gastos)}
                 </div>
-                <p className="mt-1 text-xs text-neutral-500">
-                  {prevMonthName}: $0.00
+                <p className="mt-1 text-xs text-neutral-500 tabular-nums">
+                  {prevMonthName}: {formatCurrency(stats.prevGastos)}
                 </p>
               </div>
-              <MiniSparkline
-                color="#DC2626"
-                values={[0, stats.gastos * 0.4, stats.gastos * 0.4, stats.gastos]}
-              />
+              <MiniSparkline color="#DC2626" values={stats.gastosTrend} />
             </div>
           </button>
         </div>
@@ -253,10 +315,7 @@ export const DashboardView: React.FC = () => {
               </div>
               <p className="mt-1 text-xs text-neutral-500">Pedidos y mostrador</p>
             </div>
-            <MiniSparkline
-              color="#282829"
-              values={[0, stats.totalVentas * 0.3, stats.totalVentas * 0.7, stats.totalVentas]}
-            />
+            <MiniSparkline color="#282829" values={stats.ventasTrend} />
           </div>
         </button>
 
@@ -278,10 +337,7 @@ export const DashboardView: React.FC = () => {
                 {data.pedidos.filter((p) => p.etapa !== 'Entregado').length} activos en planta
               </p>
             </div>
-            <MiniSparkline
-              color="#2563EB"
-              values={[0, 1, Math.max(1, stats.pedidosCount - 1), stats.pedidosCount]}
-            />
+            <MiniSparkline color="#2563EB" values={stats.pedidosTrend} />
           </div>
         </button>
 
@@ -303,10 +359,7 @@ export const DashboardView: React.FC = () => {
                 {data.clientes.length} registrados en total
               </p>
             </div>
-            <MiniSparkline
-              color="#7C3AED"
-              values={[0, 1, Math.max(1, stats.clientesCount - 1), stats.clientesCount]}
-            />
+            <MiniSparkline color="#7C3AED" values={stats.clientesTrend} />
           </div>
         </button>
       </div>

@@ -86,6 +86,7 @@ export interface AnotacionPedido {
   modulo: ModuleId;
   fechaHora: string; // ISO string
   especial?: boolean;
+  interna?: boolean;
 }
 
 export interface Pedido {
