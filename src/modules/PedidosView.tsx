@@ -4,18 +4,22 @@ import {
   ChevronLeft,
   ChevronRight,
   List,
+  MessageSquareText,
   Package,
   Plus,
   Search,
   Trash2,
   X,
 } from 'lucide-react';
+import { AnotacionesCard } from '../components/AnotacionesCard';
 import { useVindexStore } from '../context/VindexStoreContext';
+import { ROLE_MAP } from '../data/seedData';
 import type { EtapaPedido, Pedido } from '../types/vindex';
-import { formatCurrency, formatShortDate } from '../utils/formatters';
+import { formatCurrency, formatDateTime, formatShortDate } from '../utils/formatters';
 
 const STAGES: EtapaPedido[] = [
   'Diseño',
+  'Por imprimir',
   'Sublimación y corte',
   'Producción general',
   'Costura y empaque',
@@ -25,6 +29,7 @@ const STAGES: EtapaPedido[] = [
 
 const STAGE_STYLE: Record<EtapaPedido, string> = {
   Diseño: 'bg-violet-50 text-violet-800 border-violet-200',
+  'Por imprimir': 'bg-orange-50 text-orange-800 border-orange-200',
   'Sublimación y corte': 'bg-amber-50 text-amber-800 border-amber-200',
   'Producción general': 'bg-sky-50 text-sky-800 border-sky-200',
   'Costura y empaque': 'bg-indigo-50 text-indigo-800 border-indigo-200',
@@ -54,8 +59,13 @@ export const PedidosView: React.FC = () => {
   const [viewMode, setViewMode] = useState<'calendar' | 'list'>('calendar');
   const [year, setYear] = useState(2026);
   const [month, setMonth] = useState(11);
-  const [selectedOrder, setSelectedOrder] = useState<Pedido | null>(null);
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+
+  const selectedOrder: Pedido | null = useMemo(
+    () => (selectedOrderId ? data.pedidos.find((p) => p.id === selectedOrderId) || null : null),
+    [selectedOrderId, data.pedidos]
+  );
 
   const canCreate = activeRole === 'admin' || activeRole === 'ventas' || activeRole === 'cliente';
   const canEditStage = activeRole !== 'cliente';
@@ -67,6 +77,8 @@ export const PedidosView: React.FC = () => {
     cantidad: 15,
     tallasResumen: 'CH: 3 · M: 6 · G: 4 · XG: 2',
     especificaciones: '',
+    anotacionInicial: '',
+    anotacionEspecial: false,
     fechaEntrega: '2026-12-23',
     horaEntrega: '17:00',
     anticipo: 0,
@@ -146,8 +158,28 @@ export const PedidosView: React.FC = () => {
       costuraEstado: 'En espera',
       paquetes: 0,
       responsableCostura: 'Por asignar',
+      anotaciones: form.anotacionInicial.trim()
+        ? [
+            {
+              id: `note-${Date.now()}`,
+              texto: form.anotacionInicial.trim(),
+              autor: ROLE_MAP[activeRole || 'admin'].name,
+              rol: activeRole || 'admin',
+              modulo: 'pedidos',
+              fechaHora: new Date().toISOString(),
+              especial: form.anotacionEspecial,
+            },
+          ]
+        : [],
       isCotizacion: form.isCotizacion,
     });
+    setForm((prev) => ({
+      ...prev,
+      tituloTrabajo: '',
+      especificaciones: '',
+      anotacionInicial: '',
+      anotacionEspecial: false,
+    }));
     setCreateOpen(false);
   };
 
@@ -207,7 +239,7 @@ export const PedidosView: React.FC = () => {
       </div>
 
       {/* Pipeline Summary Strip */}
-      <div className="bg-white border border-neutral-200 rounded-2xl p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
         {STAGES.map((st) => {
           const count = data.pedidos.filter((p) => p.etapa === st).length;
           return (
@@ -319,7 +351,7 @@ export const PedidosView: React.FC = () => {
                               <button
                                 key={ord.id}
                                 type="button"
-                                onClick={() => setSelectedOrder(ord)}
+                                onClick={() => setSelectedOrderId(ord.id)}
                                 className={`w-full text-left px-2 py-1 rounded-lg border text-[11px] font-medium truncate transition-transform hover:scale-[1.01] cursor-pointer ${
                                   STAGE_STYLE[ord.etapa]
                                 }`}
@@ -343,7 +375,7 @@ export const PedidosView: React.FC = () => {
                 <button
                   key={ord.id}
                   type="button"
-                  onClick={() => setSelectedOrder(ord)}
+                  onClick={() => setSelectedOrderId(ord.id)}
                   className="w-full py-3.5 text-left flex items-center justify-between gap-3 cursor-pointer"
                 >
                   <div className="min-w-0">
@@ -355,8 +387,14 @@ export const PedidosView: React.FC = () => {
                     <div className="font-semibold text-sm text-[#282829] truncate mt-0.5">
                       {ord.clienteNombre} · {ord.tituloTrabajo}
                     </div>
-                    <div className="text-xs text-neutral-500 mt-0.5">
-                      {ord.etapa} · {ord.cantidad} pzas
+                    <div className="flex items-center gap-2 text-xs text-neutral-500 mt-0.5">
+                      <span>{ord.etapa} · {ord.cantidad} pzas</span>
+                      {(ord.anotaciones?.length || 0) > 0 && (
+                        <span className="inline-flex items-center gap-1 text-[#282829] font-semibold">
+                          <MessageSquareText className="w-3 h-3" />
+                          <span className="tabular-nums">{ord.anotaciones?.length}</span>
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="text-right shrink-0">
@@ -389,12 +427,20 @@ export const PedidosView: React.FC = () => {
                 {filtered.map((ord) => (
                   <tr
                     key={ord.id}
-                    onClick={() => setSelectedOrder(ord)}
+                    onClick={() => setSelectedOrderId(ord.id)}
                     className="hover:bg-neutral-50 cursor-pointer"
                   >
                     <td className="py-3.5 pr-4">
-                      <div className="font-semibold text-[#282829]">
-                        <span className="font-mono-num">{ord.folio}</span> · {ord.tituloTrabajo}
+                      <div className="font-semibold text-[#282829] flex items-center gap-2">
+                        <span>
+                          <span className="font-mono-num">{ord.folio}</span> · {ord.tituloTrabajo}
+                        </span>
+                        {(ord.anotaciones?.length || 0) > 0 && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800">
+                            <MessageSquareText className="w-3.5 h-3.5" />
+                            <span className="tabular-nums">{ord.anotaciones?.length}</span>
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-neutral-500">
                         {ord.productoNombre} · {ord.cantidad} pzas
@@ -430,8 +476,8 @@ export const PedidosView: React.FC = () => {
       {/* Order Detail Modal */}
       {selectedOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-          <div className="w-full max-w-lg bg-white rounded-2xl border border-neutral-200 shadow-xl overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-neutral-100">
+          <div className="w-full max-w-2xl bg-white rounded-2xl border border-neutral-200 shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-neutral-100 shrink-0">
               <div>
                 <div className="text-xs font-mono-num font-semibold text-neutral-500">
                   Folio {selectedOrder.folio} · Entrega {formatShortDate(selectedOrder.fechaEntrega)}
@@ -442,14 +488,14 @@ export const PedidosView: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedOrder(null)}
+                onClick={() => setSelectedOrderId(null)}
                 className="p-1.5 rounded-lg text-neutral-500 hover:bg-neutral-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-5 space-y-4 text-sm">
+            <div className="p-5 space-y-4 text-sm overflow-y-auto">
               <div className="grid grid-cols-2 gap-3 bg-[#F6F7F9] p-3.5 rounded-xl">
                 <div>
                   <div className="text-xs text-neutral-500">Cliente</div>
@@ -468,10 +514,26 @@ export const PedidosView: React.FC = () => {
                   </div>
                 </div>
                 <div>
+                  <div className="text-xs text-neutral-500">Estado de impresión</div>
+                  <div className="text-xs font-semibold text-[#282829]">
+                    {selectedOrder.fechaImpresion
+                      ? `Impreso · ${formatDateTime(selectedOrder.fechaImpresion)}`
+                      : selectedOrder.etapa === 'Por imprimir'
+                        ? 'Por imprimir (en cola de plotter)'
+                        : selectedOrder.sublimacionEstado}
+                  </div>
+                </div>
+                <div>
                   <div className="text-xs text-neutral-500">Financiero</div>
                   <div className="font-mono-num text-xs font-semibold text-[#282829]">
                     Total {formatCurrency(selectedOrder.total)} · Pagado{' '}
                     {formatCurrency(selectedOrder.pagado)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-neutral-500">Saldo pendiente</div>
+                  <div className="font-mono-num text-xs font-semibold text-red-600">
+                    {formatCurrency(Math.max(0, selectedOrder.total - selectedOrder.pagado))}
                   </div>
                 </div>
               </div>
@@ -486,15 +548,12 @@ export const PedidosView: React.FC = () => {
               <div>
                 <div className="text-xs font-semibold text-neutral-500 mb-2">Etapa del pedido</div>
                 {canEditStage ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {STAGES.map((st) => (
                       <button
                         key={st}
                         type="button"
-                        onClick={() => {
-                          updatePedido(selectedOrder.id, { etapa: st });
-                          setSelectedOrder({ ...selectedOrder, etapa: st });
-                        }}
+                        onClick={() => updatePedido(selectedOrder.id, { etapa: st })}
                         className={`px-3 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
                           selectedOrder.etapa === st
                             ? 'bg-[#282829] text-white border-[#282829]'
@@ -511,15 +570,18 @@ export const PedidosView: React.FC = () => {
                   </div>
                 )}
               </div>
+
+              {/* Shared Annotations Card inside Pedidos detail modal */}
+              <AnotacionesCard pedido={selectedOrder} defaultExpanded />
             </div>
 
-            <div className="px-5 py-3.5 bg-neutral-50 border-t border-neutral-100 flex items-center justify-between">
+            <div className="px-5 py-3.5 bg-neutral-50 border-t border-neutral-100 flex items-center justify-between shrink-0">
               {canEditStage ? (
                 <button
                   type="button"
                   onClick={() => {
                     deletePedido(selectedOrder.id);
-                    setSelectedOrder(null);
+                    setSelectedOrderId(null);
                   }}
                   className="px-3 py-2 rounded-xl text-xs font-medium text-red-600 hover:bg-red-50 flex items-center gap-1.5 cursor-pointer"
                 >
@@ -531,7 +593,7 @@ export const PedidosView: React.FC = () => {
               )}
               <button
                 type="button"
-                onClick={() => setSelectedOrder(null)}
+                onClick={() => setSelectedOrderId(null)}
                 className="px-4 py-2 rounded-xl bg-[#282829] text-white text-sm font-medium hover:bg-black cursor-pointer"
               >
                 Cerrar
@@ -674,6 +736,27 @@ export const PedidosView: React.FC = () => {
                   onChange={(e) => setForm({ ...form, especificaciones: e.target.value })}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 text-sm"
                 />
+              </div>
+              <div className="p-3 rounded-xl bg-[#F6F7F9] border border-neutral-200 space-y-2">
+                <label className="block text-xs font-semibold text-[#282829]">
+                  Anotación especial inicial (visible en todos los roles)
+                </label>
+                <input
+                  type="text"
+                  value={form.anotacionInicial}
+                  onChange={(e) => setForm({ ...form, anotacionInicial: e.target.value })}
+                  placeholder="Ej. Verificar tono de logo o cambio de talla..."
+                  className="w-full px-3 py-2 rounded-lg bg-white border border-neutral-200 text-sm"
+                />
+                <label className="inline-flex items-center gap-2 text-xs text-neutral-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={form.anotacionEspecial}
+                    onChange={(e) => setForm({ ...form, anotacionEspecial: e.target.checked })}
+                    className="w-3.5 h-3.5 accent-amber-600 rounded"
+                  />
+                  <span>Resaltar como nota especial / urgente</span>
+                </label>
               </div>
             </div>
             <div className="px-5 py-3.5 bg-neutral-50 border-t border-neutral-100 flex justify-end gap-2">

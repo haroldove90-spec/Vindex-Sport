@@ -9,9 +9,10 @@ import {
   Scissors,
   Search,
 } from 'lucide-react';
+import { AnotacionesCard } from '../components/AnotacionesCard';
 import { useVindexStore } from '../context/VindexStoreContext';
 import type { SublimacionEstado } from '../types/vindex';
-import { formatShortDate } from '../utils/formatters';
+import { formatDateTime, formatShortDate } from '../utils/formatters';
 
 const SUB_STEPS: SublimacionEstado[] = [
   'Por imprimir',
@@ -27,11 +28,8 @@ export const SublimacionCorteView: React.FC = () => {
   const [search, setSearch] = useState('');
   const [stepFilter, setStepFilter] = useState<string>('ALL');
 
-  const activeQueue = useMemo(
-    () =>
-      data.pedidos.filter(
-        (p) => p.etapa === 'Sublimación y corte' || (p.tecnica === 'Sublimación' && p.etapa === 'Diseño')
-      ),
+  const pendingPrintCount = useMemo(
+    () => data.pedidos.filter((p) => p.etapa === 'Por imprimir').length,
     [data.pedidos]
   );
 
@@ -126,10 +124,10 @@ export const SublimacionCorteView: React.FC = () => {
         <div className="bg-white border border-neutral-200 rounded-2xl p-4">
           <div className="flex items-center gap-2 text-xs font-medium text-emerald-700">
             <Layers className="w-4 h-4" />
-            <span>En cola previa (Diseño)</span>
+            <span>Pendientes en Por imprimir</span>
           </div>
           <div className="mt-2 font-display text-2xl font-bold text-[#282829] tabular-nums">
-            {activeQueue.length - activeInArea.length}
+            {pendingPrintCount}
           </div>
         </div>
       </div>
@@ -243,8 +241,11 @@ export const SublimacionCorteView: React.FC = () => {
                   <span className="font-semibold text-[#282829]">{ord.rolloPapel}</span>
                 </div>
                 <div>
-                  <span className="text-neutral-500 block">Tallas</span>
-                  <span className="font-semibold text-[#282829]">{ord.tallasResumen}</span>
+                  <span className="text-neutral-500 block">Tallas / Impreso</span>
+                  <span className="font-semibold text-[#282829]">
+                    {ord.tallasResumen}
+                    {ord.fechaImpresion ? ` · ${formatDateTime(ord.fechaImpresion)}` : ''}
+                  </span>
                 </div>
               </div>
 
@@ -323,6 +324,8 @@ export const SublimacionCorteView: React.FC = () => {
                   <span className="text-neutral-500">Etapa actual: {ord.etapa}</span>
                 </div>
               )}
+
+              <AnotacionesCard pedido={ord} />
             </div>
           ))}
         </div>

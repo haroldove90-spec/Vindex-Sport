@@ -19,6 +19,18 @@ export function formatShortDate(isoDate: string): string {
   });
 }
 
+export function formatDateTime(isoTimestamp?: string): string {
+  if (!isoTimestamp) return '—';
+  const date = new Date(isoTimestamp);
+  if (Number.isNaN(date.getTime())) return isoTimestamp;
+  return date.toLocaleString('es-MX', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 export function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'VS';

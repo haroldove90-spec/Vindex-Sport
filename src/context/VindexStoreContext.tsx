@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import { EMPTY_DATA, ROLE_MAP, SAMPLE_DATA } from '../data/seedData';
 import { clearSampleRecordsInSupabase, type SupabaseCleanupResult } from '../services/supabaseService';
 import type {
+  AnotacionPedido,
   BusinessConfig,
   Cliente,
   Gasto,
@@ -36,10 +37,13 @@ interface VindexContextValue {
   addProducto: (producto: Omit<Producto, 'id'>) => void;
   updateProducto: (id: string, patch: Partial<Producto>) => void;
   deleteProducto: (id: string) => void;
-  // CRUD Pedidos
+  // CRUD Pedidos y sincronización
   addPedido: (pedido: Omit<Pedido, 'id' | 'folio'>) => void;
   updatePedido: (id: string, patch: Partial<Pedido>) => void;
   deletePedido: (id: string) => void;
+  addAnotacion: (pedidoId: string, texto: string, especial?: boolean) => void;
+  marcarImpreso: (pedidoId: string, rolloPapel?: string) => void;
+  regresarAPorImprimir: (pedidoId: string, motivo?: string) => void;
   // CRUD Pagos
   addPago: (pago: Omit<Pago, 'id'>) => void;
   deletePago: (id: string) => void;
@@ -64,6 +68,10 @@ function loadInitialStore(): { store: VindexStoreData; cleared: boolean } {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as VindexStoreData;
+      const normalizedPedidos = (parsed.pedidos || []).map((p) => ({
+        ...p,
+        anotaciones: Array.isArray(p.anotaciones) ? p.anotaciones : [],
+      }));
       if (isCleared) {
         return {
           cleared: true,
@@ -71,7 +79,7 @@ function loadInitialStore(): { store: VindexStoreData; cleared: boolean } {
             config: parsed.config || EMPTY_DATA.config,
             clientes: (parsed.clientes || []).filter((c) => !c.isSample),
             productos: (parsed.productos || []).filter((p) => !p.isSample),
-            pedidos: (parsed.pedidos || []).filter((p) => !p.isSample),
+            pedidos: normalizedPedidos.filter((p) => !p.isSample),
             pagos: (parsed.pagos || []).filter((p) => !p.isSample),
             ventas: (parsed.ventas || []).filter((v) => !v.isSample),
             gastos: (parsed.gastos || []).filter((g) => !g.isSample),
@@ -79,7 +87,7 @@ function loadInitialStore(): { store: VindexStoreData; cleared: boolean } {
           },
         };
       }
-      return { cleared: false, store: parsed };
+      return { cleared: false, store: { ...parsed, pedidos: normalizedPedidos } };
     }
     if (isCleared) {
       return { cleared: true, store: EMPTY_DATA };
@@ -241,6 +249,99 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }));
   };
 
+  const getActiveAuthor = (): { autor: string; rol: RoleId; modulo: ModuleId } => {
+    const rol: RoleId = activeRole || 'admin';
+    return {
+      autor: ROLE_MAP[rol].name,
+      rol,
+      modulo: activeModule,
+    };
+  };
+
+  const addAnotacion = (pedidoId: string, texto: string, especial = false) => {
+    const clean = texto.trim();
+    if (!clean) return;
+    const { autor, rol, modulo } = getActiveAuthor();
+    const newNote: AnotacionPedido = {
+      id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      texto: clean,
+      autor,
+      rol,
+      modulo,
+      fechaHora: new Date().toISOString(),
+      especial,
+    };
+    setData((prev) => ({
+      ...prev,
+      pedidos: prev.pedidos.map((p) =>
+        p.id === pedidoId ? { ...p, anotaciones: [newNote, ...(p.anotaciones || [])] } : p
+      ),
+    }));
+  };
+
+  const marcarImpreso = (pedidoId: string, rolloPapel?: string) => {
+    const { autor, rol, modulo } = getActiveAuthor();
+    const now = new Date().toISOString();
+    const autoNote: AnotacionPedido = {
+      id: `note-${Date.now()}-imp`,
+      texto: rolloPapel
+        ? `Trabajo marcado como impreso (${rolloPapel}) y enviado a Sublimación y corte.`
+        : 'Trabajo marcado como impreso y enviado a Sublimación y corte.',
+      autor,
+      rol,
+      modulo,
+      fechaHora: now,
+      especial: false,
+    };
+    setData((prev) => ({
+      ...prev,
+      pedidos: prev.pedidos.map((p) =>
+        p.id === pedidoId
+          ? {
+              ...p,
+              etapa: 'Sublimación y corte',
+              sublimacionEstado: 'Impreso',
+              fechaImpresion: now,
+              impresoPor: autor,
+              rolloPapel: rolloPapel || p.rolloPapel,
+              anotaciones: [autoNote, ...(p.anotaciones || [])],
+            }
+          : p
+      ),
+    }));
+  };
+
+  const regresarAPorImprimir = (pedidoId: string, motivo?: string) => {
+    const { autor, rol, modulo } = getActiveAuthor();
+    const now = new Date().toISOString();
+    const autoNote: AnotacionPedido = {
+      id: `note-${Date.now()}-reimp`,
+      texto: motivo?.trim()
+        ? `Reimpresión solicitada: ${motivo.trim()}`
+        : 'Trabajo regresado a Por imprimir para reimpresión.',
+      autor,
+      rol,
+      modulo,
+      fechaHora: now,
+      especial: true,
+    };
+    setData((prev) => ({
+      ...prev,
+      pedidos: prev.pedidos.map((p) =>
+        p.id === pedidoId
+          ? {
+              ...p,
+              etapa: 'Por imprimir',
+              sublimacionEstado: 'Por imprimir',
+              fechaImpresion: undefined,
+              impresoPor: undefined,
+              anotaciones: [autoNote, ...(p.anotaciones || [])],
+            }
+          : p
+      ),
+    }));
+  };
+
   const addPago = (pago: Omit<Pago, 'id'>) => {
     setData((prev) => {
       const updatedPedidos = prev.pedidos.map((ped) =>
@@ -370,6 +471,9 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
         addPedido,
         updatePedido,
         deletePedido,
+        addAnotacion,
+        marcarImpreso,
+        regresarAPorImprimir,
         addPago,
         deletePago,
         addVenta,

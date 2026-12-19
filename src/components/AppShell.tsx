@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   BarChart3,
+  CheckCheck,
   ChevronLeft,
   ChevronRight,
   CreditCard,
@@ -11,6 +12,7 @@ import {
   MoreHorizontal,
   Package,
   Palette,
+  Printer,
   Receipt,
   Scissors,
   Settings,
@@ -42,6 +44,8 @@ const MODULE_ICONS: Record<ModuleId, React.FC<{ className?: string }>> = {
   ventas: ShoppingBag,
   usuarios: UserCog,
   diseno: Palette,
+  por_imprimir: Printer,
+  impreso: CheckCheck,
   sublimacion_corte: Flame,
   produccion_general: Layers,
   costura_empaque: Scissors,

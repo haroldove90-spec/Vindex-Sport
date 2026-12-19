@@ -8,6 +8,7 @@ import {
   Search,
   Upload,
 } from 'lucide-react';
+import { AnotacionesCard } from '../components/AnotacionesCard';
 import { useVindexStore } from '../context/VindexStoreContext';
 import { formatShortDate } from '../utils/formatters';
 
@@ -61,11 +62,12 @@ export const DisenoView: React.FC = () => {
   };
 
   const handleFinishDesign = (id: string, tecnica: string) => {
-    const nextStage =
-      tecnica === 'Sublimación' || tecnica === 'DTF'
-        ? 'Sublimación y corte'
-        : 'Producción general';
-    updatePedido(id, { etapa: nextStage });
+    const isPrintable =
+      tecnica === 'Sublimación' || tecnica === 'DTF' || tecnica === 'Vinil Textil';
+    updatePedido(id, {
+      etapa: isPrintable ? 'Por imprimir' : 'Producción general',
+      sublimacionEstado: 'Por imprimir',
+    });
   };
 
   const techniques = Array.from(new Set(todoOrders.map((o) => o.tecnica)));
@@ -81,7 +83,7 @@ export const DisenoView: React.FC = () => {
             </span>
           </h1>
           <p className="text-sm text-neutral-500 mt-0.5">
-            Sube los diseños finales de cada producto y libéralos a impresión y corte.
+            Sube los diseños finales de cada producto y envíalos a Por imprimir o Producción general.
           </p>
         </div>
       </div>
@@ -270,6 +272,8 @@ export const DisenoView: React.FC = () => {
                   </div>
                 )}
               </div>
+
+              <AnotacionesCard pedido={ord} />
             </div>
           ))}
         </div>

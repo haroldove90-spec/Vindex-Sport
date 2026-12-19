@@ -14,8 +14,10 @@ import { CosturaEmpaqueView } from './modules/CosturaEmpaqueView';
 import { DashboardView } from './modules/DashboardView';
 import { DisenoView } from './modules/DisenoView';
 import { GastosView } from './modules/GastosView';
+import { ImpresoView } from './modules/ImpresoView';
 import { PagosView } from './modules/PagosView';
 import { PedidosView } from './modules/PedidosView';
+import { PorImprimirView } from './modules/PorImprimirView';
 import { ProduccionGeneralView } from './modules/ProduccionGeneralView';
 import { ProductosView } from './modules/ProductosView';
 import { SublimacionCorteView } from './modules/SublimacionCorteView';
@@ -47,6 +49,10 @@ const ActiveModuleRouter: React.FC = () => {
         return <UsuariosView />;
       case 'diseno':
         return <DisenoView />;
+      case 'por_imprimir':
+        return <PorImprimirView />;
+      case 'impreso':
+        return <ImpresoView />;
       case 'sublimacion_corte':
         return <SublimacionCorteView />;
       case 'produccion_general':

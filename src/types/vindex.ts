@@ -15,6 +15,8 @@ export type ModuleId =
   | 'ventas'
   | 'usuarios'
   | 'diseno'
+  | 'por_imprimir'
+  | 'impreso'
   | 'sublimacion_corte'
   | 'produccion_general'
   | 'costura_empaque'
@@ -55,6 +57,7 @@ export interface Producto {
 
 export type EtapaPedido =
   | 'Diseño'
+  | 'Por imprimir'
   | 'Sublimación y corte'
   | 'Producción general'
   | 'Costura y empaque'
@@ -74,6 +77,16 @@ export type CosturaEstado =
   | 'Control calidad'
   | 'Empacado'
   | 'Listo';
+
+export interface AnotacionPedido {
+  id: string;
+  texto: string;
+  autor: string;
+  rol: RoleId;
+  modulo: ModuleId;
+  fechaHora: string; // ISO string
+  especial?: boolean;
+}
 
 export interface Pedido {
   id: string;
@@ -97,12 +110,15 @@ export interface Pedido {
   disenosRequeridos: number;
   disenoArchivos: string[];
   sublimacionEstado: SublimacionEstado;
+  fechaImpresion?: string; // ISO string
+  impresoPor?: string;
   rolloPapel: string;
   temperatura: string;
   piezasCortadas: number;
   costuraEstado: CosturaEstado;
   paquetes: number;
   responsableCostura: string;
+  anotaciones?: AnotacionPedido[];
   isCotizacion?: boolean;
   isSample?: boolean;
 }

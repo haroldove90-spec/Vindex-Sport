@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, CheckCircle2, Layers, Search } from 'lucide-react';
+import { AnotacionesCard } from '../components/AnotacionesCard';
 import { useVindexStore } from '../context/VindexStoreContext';
 import type { EtapaPedido } from '../types/vindex';
 import { formatShortDate } from '../utils/formatters';
 
 const PIPELINE_ORDER: EtapaPedido[] = [
   'Diseño',
+  'Por imprimir',
   'Sublimación y corte',
   'Producción general',
   'Costura y empaque',
@@ -69,10 +71,11 @@ export const ProduccionGeneralView: React.FC = () => {
       </div>
 
       {/* Area Breakdown */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         {(
           [
             { label: 'En Diseño', stage: 'Diseño' },
+            { label: 'Por imprimir', stage: 'Por imprimir' },
             { label: 'Sublimación y corte', stage: 'Sublimación y corte' },
             { label: 'Producción general', stage: 'Producción general' },
             { label: 'Costura y empaque', stage: 'Costura y empaque' },
@@ -219,6 +222,8 @@ export const ProduccionGeneralView: React.FC = () => {
                     <span>{ord.etapa}</span>
                   </div>
                 )}
+
+                <AnotacionesCard pedido={ord} />
               </div>
             );
           })}

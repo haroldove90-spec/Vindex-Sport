@@ -8,6 +8,7 @@ import {
   Search,
   ShieldCheck,
 } from 'lucide-react';
+import { AnotacionesCard } from '../components/AnotacionesCard';
 import { useVindexStore } from '../context/VindexStoreContext';
 import type { CosturaEstado } from '../types/vindex';
 import { formatShortDate } from '../utils/formatters';
@@ -310,6 +311,8 @@ export const CosturaEmpaqueView: React.FC = () => {
                   <span className="text-neutral-500">Estado: {ord.etapa}</span>
                 </div>
               )}
+
+              <AnotacionesCard pedido={ord} />
             </div>
           ))}
         </div>

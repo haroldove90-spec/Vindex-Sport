@@ -326,10 +326,11 @@ export const DashboardView: React.FC = () => {
           </button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
           {(
             [
               { label: 'Diseño', stage: 'Diseño', mod: 'diseno' },
+              { label: 'Por imprimir', stage: 'Por imprimir', mod: 'por_imprimir' },
               { label: 'Sublimación y corte', stage: 'Sublimación y corte', mod: 'sublimacion_corte' },
               { label: 'Producción general', stage: 'Producción general', mod: 'produccion_general' },
               { label: 'Costura y empaque', stage: 'Costura y empaque', mod: 'costura_empaque' },
