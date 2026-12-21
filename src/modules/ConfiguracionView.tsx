@@ -6,6 +6,7 @@ import { VINDEX_LOGO_FALLBACK, VINDEX_LOGO_URL } from '../data/seedData';
 import {
   getSupabaseBaseUrl,
   isSupabaseConfigured,
+  isSupabaseKeyInvalidUrl,
   type SupabaseSyncResult,
 } from '../services/supabaseService';
 
@@ -17,6 +18,7 @@ export const ConfiguracionView: React.FC = () => {
     updateConfig,
     sampleCleared,
     hasSampleData,
+    lastSyncResult,
     syncWithSupabaseNow,
     pullFromSupabaseNow,
   } = useVindexStore();
@@ -28,7 +30,9 @@ export const ConfiguracionView: React.FC = () => {
   const [syncStatus, setSyncStatus] = useState<SupabaseSyncResult | null>(null);
 
   const supabaseReady = isSupabaseConfigured();
+  const supabaseKeyLooksLikeUrl = isSupabaseKeyInvalidUrl();
   const supabaseUrl = getSupabaseBaseUrl();
+  const displayedSyncStatus = syncStatus || lastSyncResult;
 
   const handlePush = async () => {
     setSyncing(true);
@@ -310,10 +314,20 @@ export const ConfiguracionView: React.FC = () => {
                 </div>
                 <p className="text-xs text-neutral-600">
                   Estado actual:{' '}
-                  <strong className={supabaseReady ? 'text-emerald-700' : 'text-neutral-700'}>
+                  <strong
+                    className={
+                      supabaseReady
+                        ? 'text-emerald-700'
+                        : supabaseKeyLooksLikeUrl
+                          ? 'text-red-600'
+                          : 'text-neutral-700'
+                    }
+                  >
                     {supabaseReady
                       ? `Configurado (${supabaseUrl})`
-                      : 'Pendiente de configurar (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)'}
+                      : supabaseKeyLooksLikeUrl
+                        ? 'Error en secreto VITE_SUPABASE_ANON_KEY (contiene una URL en lugar de la API key sb_publishable_...)'
+                        : 'Pendiente de configurar (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)'}
                   </strong>
                 </p>
                 <p className="text-xs text-neutral-500 leading-relaxed">
@@ -343,18 +357,18 @@ export const ConfiguracionView: React.FC = () => {
                   </div>
                 )}
 
-                {syncStatus && (
+                {displayedSyncStatus && (
                   <div
                     className={`p-3 rounded-xl text-xs border ${
-                      syncStatus.ok
+                      displayedSyncStatus.ok
                         ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                         : 'bg-amber-50 border-amber-200 text-amber-900'
                     }`}
                   >
-                    <div className="font-semibold">{syncStatus.message}</div>
-                    {syncStatus.errors.length > 0 && (
+                    <div className="font-semibold">{displayedSyncStatus.message}</div>
+                    {displayedSyncStatus.errors.length > 0 && (
                       <ul className="mt-1 list-disc list-inside space-y-0.5 text-[11px]">
-                        {syncStatus.errors.slice(0, 5).map((err, i) => (
+                        {displayedSyncStatus.errors.slice(0, 5).map((err, i) => (
                           <li key={i}>{err}</li>
                         ))}
                       </ul>

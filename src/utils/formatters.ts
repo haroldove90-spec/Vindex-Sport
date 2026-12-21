@@ -19,6 +19,27 @@ export function formatShortDate(isoDate: string): string {
   });
 }
 
+export function getWeekdayLabel(isoDate: string): string {
+  if (!isoDate) return '';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  if (!y || !m || !d) return '';
+  const date = new Date(y, m - 1, d);
+  const raw = date.toLocaleDateString('es-MX', { weekday: 'long' });
+  return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : '';
+}
+
+export function formatDayAndDate(isoDate: string): string {
+  if (!isoDate) return 'Sin fecha';
+  const weekday = getWeekdayLabel(isoDate);
+  const short = formatShortDate(isoDate);
+  return weekday ? `${weekday}, ${short}` : short;
+}
+
+export function parseFolioNumber(folio: string): number {
+  const n = parseInt(String(folio || '').replace(/\D/g, ''), 10);
+  return Number.isNaN(n) ? 0 : n;
+}
+
 export function formatDateTime(isoTimestamp?: string): string {
   if (!isoTimestamp) return '—';
   const date = new Date(isoTimestamp);

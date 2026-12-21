@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Calendar,
+  CheckCircle2,
   History,
   Minus,
   Plus,
@@ -11,10 +13,18 @@ import {
   X,
 } from 'lucide-react';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { NuevoPedidoModal } from '../components/NuevoPedidoModal';
+import { OrderDetailModal } from '../components/OrderDetailModal';
+import { PedidosRelacionList } from '../components/PedidosRelacionList';
 import { TicketModal } from '../components/TicketModal';
 import { useVindexStore } from '../context/VindexStoreContext';
-import type { VentaItem, VentaPos } from '../types/vindex';
-import { formatCurrency, formatShortDate, getLocalTodayIso } from '../utils/formatters';
+import type { Pedido, VentaItem, VentaPos } from '../types/vindex';
+import {
+  formatCurrency,
+  formatDayAndDate,
+  formatShortDate,
+  getLocalTodayIso,
+} from '../utils/formatters';
 
 interface PosTab {
   id: string;
@@ -25,7 +35,7 @@ interface PosTab {
 }
 
 export const VentasPosView: React.FC = () => {
-  const { data, addVenta, deleteVenta } = useVindexStore();
+  const { data, addVenta, deleteVenta, setActiveModule, effectiveRoleModules } = useVindexStore();
   const [tabs, setTabs] = useState<PosTab[]>([
     {
       id: 'tab-1',
@@ -42,7 +52,16 @@ export const VentasPosView: React.FC = () => {
   const [metodoPago, setMetodoPago] = useState<VentaPos['metodoPago']>('Efectivo');
   const [ticketVenta, setTicketVenta] = useState<VentaPos | null>(null);
   const [confirmCancelVenta, setConfirmCancelVenta] = useState<VentaPos | null>(null);
+  const [newOrderOpen, setNewOrderOpen] = useState(false);
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [lastCreatedOrder, setLastCreatedOrder] = useState<Pedido | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+
+  const selectedOrder = useMemo(
+    () => (selectedOrderId ? data.pedidos.find((p) => p.id === selectedOrderId) || null : null),
+    [selectedOrderId, data.pedidos]
+  );
+  const canOpenPedidosModule = effectiveRoleModules.includes('pedidos');
 
   const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
 
@@ -147,15 +166,69 @@ export const VentasPosView: React.FC = () => {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setHistoryOpen(true)}
-          className="min-h-[42px] px-4 py-2 rounded-xl border border-neutral-200 bg-white text-sm font-medium text-[#282829] hover:bg-neutral-50 flex items-center gap-2 self-start sm:self-auto cursor-pointer"
-        >
-          <History className="w-4 h-4" />
-          <span>Historial de ventas ({data.ventas.length})</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setHistoryOpen(true)}
+            className="min-h-[42px] px-4 py-2 rounded-xl border border-neutral-200 bg-white text-sm font-medium text-[#282829] hover:bg-neutral-50 flex items-center gap-2 cursor-pointer"
+          >
+            <History className="w-4 h-4" />
+            <span>Historial ({data.ventas.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setNewOrderOpen(true)}
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-[#282829] text-white text-sm font-medium hover:bg-black flex items-center gap-2 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Nuevo pedido</span>
+          </button>
+        </div>
       </div>
+
+      {lastCreatedOrder && (
+        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+            <div>
+              <div className="text-sm font-bold text-emerald-950">
+                Remisión <span className="font-mono-num">{lastCreatedOrder.folio}</span> registrada en el calendario y en la relación de pedidos
+              </div>
+              <div className="text-xs text-emerald-800 mt-0.5">
+                {lastCreatedOrder.clienteNombre} · {lastCreatedOrder.tituloTrabajo} · Entrega{' '}
+                {formatDayAndDate(lastCreatedOrder.fechaEntrega)}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSelectedOrderId(lastCreatedOrder.id)}
+              className="px-3 py-1.5 rounded-xl bg-white border border-emerald-200 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 cursor-pointer"
+            >
+              Ver remisión
+            </button>
+            {canOpenPedidosModule && (
+              <button
+                type="button"
+                onClick={() => setActiveModule('pedidos')}
+                className="px-3 py-1.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 flex items-center gap-1.5 cursor-pointer"
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                <span>Calendario</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setLastCreatedOrder(null)}
+              className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+              aria-label="Cerrar aviso"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* POS Ticket Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -491,6 +564,31 @@ export const VentasPosView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Relación de pedidos sincronizada con el calendario */}
+      <PedidosRelacionList
+        pedidos={data.pedidos}
+        title="Relación de pedidos"
+        subtitle="Todos los pedidos registrados organizados por día, fecha y número de remisión."
+        onSelectOrder={(ord) => setSelectedOrderId(ord.id)}
+        onOpenCalendar={canOpenPedidosModule ? () => setActiveModule('pedidos') : undefined}
+      />
+
+      <NuevoPedidoModal
+        open={newOrderOpen}
+        onClose={() => setNewOrderOpen(false)}
+        sourceModule="ventas"
+        defaultClienteId={
+          activeTab.clienteNombre !== 'Público en general'
+            ? data.clientes.find((c) => c.nombre === activeTab.clienteNombre)?.id
+            : undefined
+        }
+        onCreated={(created) => {
+          setLastCreatedOrder(created);
+        }}
+      />
+
+      <OrderDetailModal order={selectedOrder} onClose={() => setSelectedOrderId(null)} />
 
       <TicketModal
         venta={ticketVenta}

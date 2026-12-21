@@ -253,7 +253,20 @@ create trigger trg_usuarios_updated_at
   before update on public.usuarios
   for each row execute function public.set_updated_at();
 
--- 10. Row Level Security (RLS)
+-- 10. Permisos de esquema y tabla (necesarios en proyectos nuevos de Supabase con clave sb_publishable_...)
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table
+  public.configuracion,
+  public.clientes,
+  public.productos,
+  public.pedidos,
+  public.pagos,
+  public.ventas,
+  public.gastos,
+  public.usuarios
+to anon, authenticated;
+
+-- 11. Row Level Security (RLS)
 -- Nota: estas políticas permiten operación directa con la clave pública (sb_publishable_...)
 -- mientras la app utilice acceso por roles sin inicio de sesión Supabase Auth.
 -- Si más adelante activas Supabase Auth, restringe estas políticas a "to authenticated".

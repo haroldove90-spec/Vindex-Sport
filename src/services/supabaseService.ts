@@ -32,12 +32,18 @@ const SUPABASE_URL = normalizeSupabaseUrl(RAW_SUPABASE_URL);
 
 let cachedClient: SupabaseClient | null = null;
 
+export function isSupabaseKeyInvalidUrl(): boolean {
+  const key = SUPABASE_ANON_KEY.trim();
+  return /^https?:\/\//i.test(key);
+}
+
 export function isSupabaseConfigured(): boolean {
+  const key = SUPABASE_ANON_KEY.trim();
   return Boolean(
     SUPABASE_URL &&
       SUPABASE_URL.startsWith('http') &&
-      SUPABASE_ANON_KEY &&
-      SUPABASE_ANON_KEY.trim().length > 10
+      key.length > 10 &&
+      !isSupabaseKeyInvalidUrl()
   );
 }
 
@@ -381,7 +387,24 @@ export async function fetchStoreFromSupabase(
     result.config = fromConfigRow(configRes.data as Record<string, unknown>);
   }
 
+  if (errors.length > 0) {
+    console.error('[Supabase fetch]', errors);
+  }
+
   return { data: result, errors };
+}
+
+function formatSupabaseSyncMessage(errors: string[]): string {
+  if (errors.length === 0) {
+    return 'Datos sincronizados correctamente con Supabase.';
+  }
+  const hasPermissionError = errors.some(
+    (e) => e.toLowerCase().includes('permission denied') || e.includes('42501')
+  );
+  if (hasPermissionError) {
+    return 'Supabase rechazó el acceso por falta de permisos GRANT en las tablas. Ejecuta los GRANT en SQL Editor.';
+  }
+  return 'Sincronización completada con avisos (verifica el SQL y permisos en Supabase).';
 }
 
 export async function pushStoreToSupabase(data: VindexStoreData): Promise<SupabaseSyncResult> {
@@ -413,12 +436,13 @@ export async function pushStoreToSupabase(data: VindexStoreData): Promise<Supaba
     upsertTable('usuarios', data.usuarios.map(toUsuarioRow)),
   ]);
 
+  if (errors.length > 0) {
+    console.error('[Supabase push]', errors);
+  }
+
   return {
     ok: errors.length === 0,
-    message:
-      errors.length === 0
-        ? 'Datos sincronizados correctamente con Supabase.'
-        : 'Sincronización completada con avisos (verifica haber ejecutado el SQL).',
+    message: formatSupabaseSyncMessage(errors),
     errors,
   };
 }
@@ -427,9 +451,12 @@ export async function deleteRowsInSupabase(table: string, ids: string[]): Promis
   const client = getSupabaseClient();
   if (!client || ids.length === 0) return;
   try {
-    await client.from(table).delete().in('id', ids);
-  } catch {
-    // Silent fallback so local workflow never stalls offline
+    const { error } = await client.from(table).delete().in('id', ids);
+    if (error) {
+      console.error(`[Supabase delete ${table}]`, error.message);
+    }
+  } catch (err) {
+    console.error(`[Supabase delete ${table}]`, err);
   }
 }
 
@@ -437,9 +464,12 @@ export async function syncUpsertRow(table: string, row: Record<string, unknown>)
   const client = getSupabaseClient();
   if (!client) return;
   try {
-    await client.from(table).upsert([row], { onConflict: 'id' });
-  } catch {
-    // Silent fallback so local workflow never stalls offline
+    const { error } = await client.from(table).upsert([row], { onConflict: 'id' });
+    if (error) {
+      console.error(`[Supabase upsert ${table}]`, error.message);
+    }
+  } catch (err) {
+    console.error(`[Supabase upsert ${table}]`, err);
   }
 }
 

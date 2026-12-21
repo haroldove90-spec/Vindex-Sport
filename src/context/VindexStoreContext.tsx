@@ -43,6 +43,7 @@ interface VindexContextValue {
   sampleCleared: boolean;
   hasSampleData: boolean;
   clearSampleData: () => Promise<SupabaseCleanupResult>;
+  lastSyncResult: SupabaseSyncResult | null;
   syncWithSupabaseNow: () => Promise<SupabaseSyncResult>;
   pullFromSupabaseNow: () => Promise<SupabaseSyncResult>;
   // CRUD Clientes
@@ -54,7 +55,7 @@ interface VindexContextValue {
   updateProducto: (id: string, patch: Partial<Producto>) => void;
   deleteProducto: (id: string) => void;
   // CRUD Pedidos y sincronización
-  addPedido: (pedido: Omit<Pedido, 'id' | 'folio'>, metodoAnticipo?: Pago['metodo']) => void;
+  addPedido: (pedido: Omit<Pedido, 'id' | 'folio'>, metodoAnticipo?: Pago['metodo']) => Pedido;
   updatePedido: (id: string, patch: Partial<Pedido>) => void;
   deletePedido: (id: string) => void;
   cambiarEtapaPedido: (
@@ -202,10 +203,14 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [activeClientId, setActiveClientId] = useState<string>(
     initial.store.clientes[0]?.id || ''
   );
+  const [lastSyncResult, setLastSyncResult] = useState<SupabaseSyncResult | null>(null);
   const supabaseHydratedRef = useRef(false);
-  const skipNextPushRef = useRef(true);
+  const skipNextPushRef = useRef(false);
+  const dirtyRef = useRef(false);
+  const latestDataRef = useRef(data);
 
   useEffect(() => {
+    latestDataRef.current = data;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
     } catch {
@@ -223,7 +228,19 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     (async () => {
       const { data: remote, errors } = await fetchStoreFromSupabase(initial.cleared);
       if (cancelled) return;
-      if (remote && errors.length === 0) {
+      if (errors.length > 0) {
+        const hasPermissionError = errors.some(
+          (e) => e.toLowerCase().includes('permission denied') || e.includes('42501')
+        );
+        setLastSyncResult({
+          ok: false,
+          message: hasPermissionError
+            ? 'Supabase rechazó el acceso por falta de permisos GRANT en las tablas. Ejecuta los GRANT en SQL Editor.'
+            : 'No se pudo leer Supabase (verifica el SQL y permisos).',
+          errors,
+        });
+        skipNextPushRef.current = false;
+      } else if (remote) {
         const remoteHasAnyData =
           (remote.clientes?.length || 0) > 0 ||
           (remote.productos?.length || 0) > 0 ||
@@ -244,6 +261,8 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
             usuarios:
               remote.usuarios && remote.usuarios.length > 0 ? remote.usuarios : prev.usuarios,
           }));
+        } else {
+          skipNextPushRef.current = false;
         }
       }
       supabaseHydratedRef.current = true;
@@ -260,27 +279,55 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       skipNextPushRef.current = false;
       return;
     }
-    const timer = window.setTimeout(() => {
-      void pushStoreToSupabase(data);
-    }, 1200);
+    dirtyRef.current = true;
+    const timer = window.setTimeout(async () => {
+      const res = await pushStoreToSupabase(data);
+      if (res.ok) dirtyRef.current = false;
+      setLastSyncResult(res);
+    }, 350);
     return () => window.clearTimeout(timer);
   }, [data]);
 
+  // Si el usuario cierra o cambia de pestaña con un cambio pendiente, intenta enviar al instante
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return;
+    const flushOnHide = () => {
+      if (document.visibilityState === 'hidden' && supabaseHydratedRef.current && dirtyRef.current) {
+        dirtyRef.current = false;
+        void pushStoreToSupabase(latestDataRef.current);
+      }
+    };
+    document.addEventListener('visibilitychange', flushOnHide);
+    return () => document.removeEventListener('visibilitychange', flushOnHide);
+  }, []);
+
   const syncWithSupabaseNow = async (): Promise<SupabaseSyncResult> => {
-    return await pushStoreToSupabase(data);
+    const res = await pushStoreToSupabase(data);
+    if (res.ok) dirtyRef.current = false;
+    setLastSyncResult(res);
+    return res;
   };
 
   const pullFromSupabaseNow = async (): Promise<SupabaseSyncResult> => {
     if (!isSupabaseConfigured()) {
-      return { ok: false, message: 'Supabase no configurado.', errors: [] };
+      const res = { ok: false, message: 'Supabase no configurado.', errors: [] };
+      setLastSyncResult(res);
+      return res;
     }
     const { data: remote, errors } = await fetchStoreFromSupabase(sampleCleared);
     if (errors.length > 0 || !remote) {
-      return {
+      const hasPermissionError = errors.some(
+        (e) => e.toLowerCase().includes('permission denied') || e.includes('42501')
+      );
+      const res = {
         ok: false,
-        message: 'No se pudo leer Supabase (verifica haber ejecutado el SQL).',
+        message: hasPermissionError
+          ? 'Supabase rechazó el acceso por falta de permisos GRANT en las tablas. Ejecuta los GRANT en SQL Editor.'
+          : 'No se pudo leer Supabase (verifica haber ejecutado el SQL).',
         errors,
       };
+      setLastSyncResult(res);
+      return res;
     }
     skipNextPushRef.current = true;
     setData((prev) => ({
@@ -293,7 +340,9 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       gastos: remote.gastos || [],
       usuarios: remote.usuarios && remote.usuarios.length > 0 ? remote.usuarios : prev.usuarios,
     }));
-    return { ok: true, message: 'Datos actualizados desde Supabase.', errors: [] };
+    const res = { ok: true, message: 'Datos actualizados desde Supabase.', errors: [] };
+    setLastSyncResult(res);
+    return res;
   };
 
   // Mantener activeClientId sincronizado si el cliente activo se elimina
@@ -500,25 +549,26 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const addPedido = (
     pedido: Omit<Pedido, 'id' | 'folio'>,
     metodoAnticipo: Pago['metodo'] = 'Efectivo'
-  ) => {
+  ): Pedido => {
     const author = getActiveAuthor().autor;
+    const nextNum =
+      data.pedidos.reduce((max, item) => {
+        const n = parseInt(item.folio.replace(/\D/g, ''), 10);
+        return Number.isNaN(n) ? max : Math.max(max, n);
+      }, 0) + 1;
+    const newPedId = `ped-${Date.now()}`;
+    const newFolio = `P${nextNum}`;
+    const anticipoMonto = Math.max(0, Math.min(pedido.total, pedido.pagado || 0));
+    const newPed: Pedido = {
+      ...pedido,
+      id: newPedId,
+      folio: newFolio,
+      pagado: anticipoMonto,
+      anotaciones: pedido.anotaciones || [],
+      isSample: false,
+    };
+
     setData((prev) => {
-      const nextNum =
-        prev.pedidos.reduce((max, item) => {
-          const n = parseInt(item.folio.replace(/\D/g, ''), 10);
-          return Number.isNaN(n) ? max : Math.max(max, n);
-        }, 0) + 1;
-      const newPedId = `ped-${Date.now()}`;
-      const newFolio = `P${nextNum}`;
-      const anticipoMonto = Math.max(0, Math.min(pedido.total, pedido.pagado || 0));
-      const newPed: Pedido = {
-        ...pedido,
-        id: newPedId,
-        folio: newFolio,
-        pagado: anticipoMonto,
-        anotaciones: pedido.anotaciones || [],
-        isSample: false,
-      };
       const nextPedidos = [newPed, ...prev.pedidos];
       let nextPagos = prev.pagos;
       if (anticipoMonto > 0) {
@@ -545,6 +595,8 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
         pagos: synced.pagos,
       };
     });
+
+    return newPed;
   };
 
   const updatePedido = (id: string, patch: Partial<Pedido>) => {
@@ -877,6 +929,7 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
         sampleCleared,
         hasSampleData,
         clearSampleData,
+        lastSyncResult,
         syncWithSupabaseNow,
         pullFromSupabaseNow,
         addCliente,
