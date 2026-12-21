@@ -1,20 +1,56 @@
 import React, { useState } from 'react';
-import { Check, Database, FileText, Receipt, Store, Trash2 } from 'lucide-react';
+import { Check, CloudUpload, Database, FileText, Receipt, RefreshCw, Store, Trash2 } from 'lucide-react';
 import { ClearSampleDataModal } from '../components/ClearSampleDataModal';
 import { useVindexStore } from '../context/VindexStoreContext';
 import { VINDEX_LOGO_FALLBACK, VINDEX_LOGO_URL } from '../data/seedData';
-import { isSupabaseConfigured } from '../services/supabaseService';
+import {
+  getSupabaseBaseUrl,
+  isSupabaseConfigured,
+  type SupabaseSyncResult,
+} from '../services/supabaseService';
 
 type ConfigTab = 'negocio' | 'ticket' | 'membretada' | 'sistema';
 
 export const ConfiguracionView: React.FC = () => {
-  const { data, updateConfig, sampleCleared, hasSampleData } = useVindexStore();
+  const {
+    data,
+    updateConfig,
+    sampleCleared,
+    hasSampleData,
+    syncWithSupabaseNow,
+    pullFromSupabaseNow,
+  } = useVindexStore();
   const [tab, setTab] = useState<ConfigTab>('negocio');
   const [draft, setDraft] = useState(data.config);
   const [savedNotice, setSavedNotice] = useState(false);
   const [clearModalOpen, setClearModalOpen] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SupabaseSyncResult | null>(null);
 
   const supabaseReady = isSupabaseConfigured();
+  const supabaseUrl = getSupabaseBaseUrl();
+
+  const handlePush = async () => {
+    setSyncing(true);
+    setSyncStatus(null);
+    try {
+      const res = await syncWithSupabaseNow();
+      setSyncStatus(res);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handlePull = async () => {
+    setSyncing(true);
+    setSyncStatus(null);
+    try {
+      const res = await pullFromSupabaseNow();
+      setSyncStatus(res);
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const handleSave = () => {
     updateConfig(draft);
@@ -268,7 +304,7 @@ export const ConfiguracionView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl border border-neutral-200 space-y-2">
+              <div className="p-4 rounded-xl border border-neutral-200 space-y-3">
                 <div className="text-sm font-bold text-[#282829]">
                   Conexión con Supabase
                 </div>
@@ -276,13 +312,55 @@ export const ConfiguracionView: React.FC = () => {
                   Estado actual:{' '}
                   <strong className={supabaseReady ? 'text-emerald-700' : 'text-neutral-700'}>
                     {supabaseReady
-                      ? 'Conectado mediante variables de entorno (VITE_SUPABASE_URL)'
+                      ? `Configurado (${supabaseUrl})`
                       : 'Pendiente de configurar (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY)'}
                   </strong>
                 </p>
                 <p className="text-xs text-neutral-500 leading-relaxed">
-                  Cuando configures las credenciales en tu entorno, el botón de borrado eliminará automáticamente las filas marcadas con <span className="font-mono-num">is_sample = true</span> en tus tablas de Supabase.
+                  Primero ejecuta el archivo <span className="font-mono-num">supabase/schema.sql</span> en el SQL Editor de tu proyecto. Después, los cambios se guardarán automáticamente y puedes probar o forzar la sincronización aquí:
                 </p>
+
+                {supabaseReady && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={syncing}
+                      onClick={handlePush}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#282829] text-white text-xs font-semibold hover:bg-black disabled:opacity-60 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <CloudUpload className="w-4 h-4" />
+                      <span>{syncing ? 'Sincronizando...' : 'Subir datos a Supabase'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={syncing}
+                      onClick={handlePull}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl border border-neutral-200 bg-white text-[#282829] text-xs font-semibold hover:bg-neutral-50 disabled:opacity-60 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
+                      <span>Descargar desde Supabase</span>
+                    </button>
+                  </div>
+                )}
+
+                {syncStatus && (
+                  <div
+                    className={`p-3 rounded-xl text-xs border ${
+                      syncStatus.ok
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : 'bg-amber-50 border-amber-200 text-amber-900'
+                    }`}
+                  >
+                    <div className="font-semibold">{syncStatus.message}</div>
+                    {syncStatus.errors.length > 0 && (
+                      <ul className="mt-1 list-disc list-inside space-y-0.5 text-[11px]">
+                        {syncStatus.errors.slice(0, 5).map((err, i) => (
+                          <li key={i}>{err}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )}

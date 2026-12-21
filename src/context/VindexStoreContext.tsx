@@ -1,6 +1,14 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { EMPTY_DATA, ROLE_MAP, SAMPLE_DATA } from '../data/seedData';
-import { clearSampleRecordsInSupabase, type SupabaseCleanupResult } from '../services/supabaseService';
+import {
+  clearSampleRecordsInSupabase,
+  deleteRowsInSupabase,
+  fetchStoreFromSupabase,
+  isSupabaseConfigured,
+  pushStoreToSupabase,
+  type SupabaseCleanupResult,
+  type SupabaseSyncResult,
+} from '../services/supabaseService';
 import type {
   AnotacionPedido,
   BusinessConfig,
@@ -35,6 +43,8 @@ interface VindexContextValue {
   sampleCleared: boolean;
   hasSampleData: boolean;
   clearSampleData: () => Promise<SupabaseCleanupResult>;
+  syncWithSupabaseNow: () => Promise<SupabaseSyncResult>;
+  pullFromSupabaseNow: () => Promise<SupabaseSyncResult>;
   // CRUD Clientes
   addCliente: (cliente: Omit<Cliente, 'id' | 'fechaRegistro'>) => Cliente;
   updateCliente: (id: string, patch: Partial<Cliente>) => void;
@@ -192,6 +202,8 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [activeClientId, setActiveClientId] = useState<string>(
     initial.store.clientes[0]?.id || ''
   );
+  const supabaseHydratedRef = useRef(false);
+  const skipNextPushRef = useRef(true);
 
   useEffect(() => {
     try {
@@ -200,6 +212,89 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       // Ignore storage quota errors
     }
   }, [data]);
+
+  // Carga inicial desde Supabase (si está configurado y las tablas ya existen)
+  useEffect(() => {
+    if (!isSupabaseConfigured()) {
+      supabaseHydratedRef.current = true;
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      const { data: remote, errors } = await fetchStoreFromSupabase(initial.cleared);
+      if (cancelled) return;
+      if (remote && errors.length === 0) {
+        const remoteHasAnyData =
+          (remote.clientes?.length || 0) > 0 ||
+          (remote.productos?.length || 0) > 0 ||
+          (remote.pedidos?.length || 0) > 0 ||
+          (remote.pagos?.length || 0) > 0 ||
+          (remote.ventas?.length || 0) > 0 ||
+          (remote.gastos?.length || 0) > 0;
+        if (remoteHasAnyData || remote.config) {
+          skipNextPushRef.current = true;
+          setData((prev) => ({
+            config: remote.config || prev.config,
+            clientes: remoteHasAnyData ? remote.clientes || [] : prev.clientes,
+            productos: remoteHasAnyData ? remote.productos || [] : prev.productos,
+            pedidos: remoteHasAnyData ? remote.pedidos || [] : prev.pedidos,
+            pagos: remoteHasAnyData ? remote.pagos || [] : prev.pagos,
+            ventas: remoteHasAnyData ? remote.ventas || [] : prev.ventas,
+            gastos: remoteHasAnyData ? remote.gastos || [] : prev.gastos,
+            usuarios:
+              remote.usuarios && remote.usuarios.length > 0 ? remote.usuarios : prev.usuarios,
+          }));
+        }
+      }
+      supabaseHydratedRef.current = true;
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [initial.cleared]);
+
+  // Sincronización automática en segundo plano hacia Supabase tras cambios locales
+  useEffect(() => {
+    if (!isSupabaseConfigured() || !supabaseHydratedRef.current) return;
+    if (skipNextPushRef.current) {
+      skipNextPushRef.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void pushStoreToSupabase(data);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [data]);
+
+  const syncWithSupabaseNow = async (): Promise<SupabaseSyncResult> => {
+    return await pushStoreToSupabase(data);
+  };
+
+  const pullFromSupabaseNow = async (): Promise<SupabaseSyncResult> => {
+    if (!isSupabaseConfigured()) {
+      return { ok: false, message: 'Supabase no configurado.', errors: [] };
+    }
+    const { data: remote, errors } = await fetchStoreFromSupabase(sampleCleared);
+    if (errors.length > 0 || !remote) {
+      return {
+        ok: false,
+        message: 'No se pudo leer Supabase (verifica haber ejecutado el SQL).',
+        errors,
+      };
+    }
+    skipNextPushRef.current = true;
+    setData((prev) => ({
+      config: remote.config || prev.config,
+      clientes: remote.clientes || [],
+      productos: remote.productos || [],
+      pedidos: remote.pedidos || [],
+      pagos: remote.pagos || [],
+      ventas: remote.ventas || [],
+      gastos: remote.gastos || [],
+      usuarios: remote.usuarios && remote.usuarios.length > 0 ? remote.usuarios : prev.usuarios,
+    }));
+    return { ok: true, message: 'Datos actualizados desde Supabase.', errors: [] };
+  };
 
   // Mantener activeClientId sincronizado si el cliente activo se elimina
   useEffect(() => {
@@ -351,6 +446,7 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const deleteCliente = (id: string) => {
+    void deleteRowsInSupabase('clientes', [id]);
     setData((prev) => ({
       ...prev,
       clientes: prev.clientes.filter((c) => c.id !== id),
@@ -394,6 +490,7 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const deleteProducto = (id: string) => {
+    void deleteRowsInSupabase('productos', [id]);
     setData((prev) => ({
       ...prev,
       productos: prev.productos.filter((p) => p.id !== id),
@@ -462,6 +559,9 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const deletePedido = (id: string) => {
+    const linkedPagoIds = data.pagos.filter((pag) => pag.pedidoId === id).map((pag) => pag.id);
+    void deleteRowsInSupabase('pedidos', [id]);
+    if (linkedPagoIds.length > 0) void deleteRowsInSupabase('pagos', linkedPagoIds);
     setData((prev) => ({
       ...prev,
       pedidos: prev.pedidos.filter((p) => p.id !== id),
@@ -652,6 +752,7 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const deletePago = (id: string) => {
+    void deleteRowsInSupabase('pagos', [id]);
     setData((prev) => {
       const remainingPagos = prev.pagos.filter((p) => p.id !== id);
       const synced = recalculateBalances(prev.pedidos, remainingPagos);
@@ -698,6 +799,9 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const deleteVenta = (ventaId: string) => {
+    const linkedPagoIds = data.pagos.filter((p) => p.pedidoId === ventaId).map((p) => p.id);
+    void deleteRowsInSupabase('ventas', [ventaId]);
+    if (linkedPagoIds.length > 0) void deleteRowsInSupabase('pagos', linkedPagoIds);
     setData((prev) => ({
       ...prev,
       ventas: prev.ventas.filter((v) => v.id !== ventaId),
@@ -721,6 +825,7 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const deleteGasto = (id: string) => {
+    void deleteRowsInSupabase('gastos', [id]);
     setData((prev) => ({
       ...prev,
       gastos: prev.gastos.filter((g) => g.id !== id),
@@ -742,6 +847,7 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const deleteUsuario = (id: string) => {
+    void deleteRowsInSupabase('usuarios', [id]);
     setData((prev) => ({
       ...prev,
       usuarios: prev.usuarios.filter((u) => u.id !== id),
@@ -771,6 +877,8 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
         sampleCleared,
         hasSampleData,
         clearSampleData,
+        syncWithSupabaseNow,
+        pullFromSupabaseNow,
         addCliente,
         updateCliente,
         deleteCliente,
