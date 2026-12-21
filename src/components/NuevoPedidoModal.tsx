@@ -35,6 +35,7 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
     horaEntrega: string;
     anticipo: number;
     metodoAnticipo: Pago['metodo'];
+    etapaInicial: 'Diseño' | 'Por imprimir' | 'Producción general';
     isCotizacion: boolean;
   }>({
     clienteId: '',
@@ -49,6 +50,7 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
     horaEntrega: '17:00',
     anticipo: 0,
     metodoAnticipo: 'Efectivo',
+    etapaInicial: 'Diseño',
     isCotizacion: false,
   });
 
@@ -100,13 +102,14 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
         fechaInicio: today,
         fechaEntrega: form.fechaEntrega,
         horaEntrega: form.horaEntrega,
-        etapa: 'Diseño',
+        etapa: form.etapaInicial,
         total,
         pagado: form.anticipo,
-        disenosSubidos: 0,
-        disenosRequeridos: 2,
+        disenosSubidos: form.etapaInicial !== 'Diseño' ? 1 : 0,
+        disenosRequeridos: form.etapaInicial !== 'Diseño' ? 1 : 2,
         disenoArchivos: [],
-        sublimacionEstado: 'Por imprimir',
+        sublimacionEstado:
+          form.etapaInicial === 'Producción general' ? 'Listo' : 'Por imprimir',
         rolloPapel: 'Rollo 1.60m · 100g',
         temperatura: '205°C · 42 seg',
         piezasCortadas: 0,
@@ -209,6 +212,27 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
                 )}
               </select>
             </div>
+            {!isClient && (
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-neutral-600 mb-1">
+                  Etapa de inicio en taller
+                </label>
+                <select
+                  value={form.etapaInicial}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      etapaInicial: e.target.value as 'Diseño' | 'Por imprimir' | 'Producción general',
+                    })
+                  }
+                  className="w-full px-3 py-2.5 rounded-xl border border-neutral-200 bg-white text-xs font-semibold text-[#282829]"
+                >
+                  <option value="Diseño">Diseño (Revisión o elaboración de arte)</option>
+                  <option value="Por imprimir">Por imprimir (Arte listo · Enviar directo a plotter)</option>
+                  <option value="Producción general">Producción directa (Sin plotter · Prenda lisa o bordado)</option>
+                </select>
+              </div>
+            )}
           </div>
 
           <div>

@@ -74,6 +74,12 @@ interface VindexContextValue {
   addPago: (pago: Omit<Pago, 'id' | 'saldoRestante'>) => void;
   deletePago: (id: string) => void;
   deletePagos: (ids: string[]) => void;
+  liquidarYEntregarPedido: (
+    pedidoId: string,
+    monto: number,
+    metodo: Pago['metodo'],
+    marcarEntregado?: boolean
+  ) => void;
   // Ventas POS
   addVenta: (venta: Omit<VentaPos, 'id' | 'folio'>) => VentaPos;
   deleteVenta: (ventaId: string) => void;
@@ -847,6 +853,79 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     deletePagos([id]);
   };
 
+  const liquidarYEntregarPedido = (
+    pedidoId: string,
+    monto: number,
+    metodo: Pago['metodo'],
+    marcarEntregado = true
+  ) => {
+    const author = activeAuthorName;
+    const today = getLocalTodayIso();
+    const now = new Date().toISOString();
+
+    setData((prev) => {
+      const ped = prev.pedidos.find((p) => p.id === pedidoId);
+      if (!ped) return prev;
+
+      const safeMonto = Math.max(0, monto);
+      let nextPagos = prev.pagos;
+
+      if (safeMonto > 0) {
+        const newPago: Pago = {
+          id: `pag-liq-${Date.now()}`,
+          fecha: today,
+          pedidoId: ped.id,
+          folio: ped.folio,
+          clienteNombre: ped.clienteNombre,
+          trabajo: ped.tituloTrabajo,
+          tipo: ped.pagado + safeMonto >= ped.total ? 'Liquidación' : 'Abono',
+          metodo,
+          monto: safeMonto,
+          saldoRestante: Math.max(0, ped.total - (ped.pagado + safeMonto)),
+          registradoPor: author,
+          isSample: false,
+        };
+        nextPagos = [newPago, ...prev.pagos];
+      }
+
+      const nextPedidos = prev.pedidos.map((p) => {
+        if (p.id !== pedidoId) return p;
+        if (!marcarEntregado) return p;
+
+        const autoTexto =
+          safeMonto > 0
+            ? `Cobro registrado ($${safeMonto.toLocaleString('es-MX')} vía ${metodo}) y pedido entregado al cliente.`
+            : 'Pedido marcado como entregado al cliente.';
+
+        const entregaNote: AnotacionPedido = {
+          id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          texto: autoTexto,
+          autor: author,
+          rol: activeRole || 'admin',
+          modulo: activeModule,
+          fechaHora: now,
+          especial: false,
+          interna: false,
+        };
+
+        return {
+          ...p,
+          etapa: 'Entregado' as EtapaPedido,
+          costuraEstado: 'Listo' as const,
+          paquetes: p.cantidad,
+          anotaciones: [entregaNote, ...(p.anotaciones || [])],
+        };
+      });
+
+      const synced = recalculateBalances(nextPedidos, nextPagos);
+      return {
+        ...prev,
+        pedidos: synced.pedidos,
+        pagos: synced.pagos,
+      };
+    });
+  };
+
   const addVenta = (venta: Omit<VentaPos, 'id' | 'folio'>): VentaPos => {
     const nextNum =
       data.ventas.reduce((max, item) => {
@@ -1005,6 +1084,7 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
         addPago,
         deletePago,
         deletePagos,
+        liquidarYEntregarPedido,
         addVenta,
         deleteVenta,
         deleteVentas,

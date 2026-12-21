@@ -6,10 +6,12 @@ import {
   ListChecks,
   MessageSquareText,
   Package,
+  Printer,
   Search,
 } from 'lucide-react';
 import { BulkActionBar } from './BulkActionBar';
 import { ConfirmDialog } from './ConfirmDialog';
+import { RemisionTicketModal } from './RemisionTicketModal';
 import { useVindexStore } from '../context/VindexStoreContext';
 import { useMultiSelect } from '../hooks/useMultiSelect';
 import type { EtapaPedido, Pedido } from '../types/vindex';
@@ -55,13 +57,14 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
   showInternalControls = true,
   hideExport = false,
 }) => {
-  const { deletePedidos } = useVindexStore();
+  const { data, deletePedidos } = useVindexStore();
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [hideDelivered, setHideDelivered] = useState(false);
   const [sortMode, setSortMode] = useState<SortMode>('fecha_entrega');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const [ticketOrder, setTicketOrder] = useState<Pedido | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -232,10 +235,23 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
         <td className="py-3 px-3 text-right font-mono-num text-xs text-emerald-700 font-medium whitespace-nowrap">
           {formatCurrency(ord.pagado)}
         </td>
-        <td className="py-3 pl-3 text-right font-mono-num text-xs font-bold whitespace-nowrap">
+        <td className="py-3 px-3 text-right font-mono-num text-xs font-bold whitespace-nowrap">
           <span className={saldo > 0 ? 'text-red-600' : 'text-emerald-700'}>
             {saldo > 0 ? formatCurrency(saldo) : 'Liquidado'}
           </span>
+        </td>
+        <td
+          className="py-3 pl-2 pr-3 text-right whitespace-nowrap w-9"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={() => setTicketOrder(ord)}
+            className="p-1.5 rounded-lg text-neutral-400 hover:text-[#282829] hover:bg-neutral-200/60 cursor-pointer transition-colors"
+            title="Imprimir remisión"
+          >
+            <Printer className="w-4 h-4" />
+          </button>
         </td>
       </tr>
     );
@@ -298,7 +314,7 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
               {ord.etapa}
             </span>
           </div>
-          <div className="text-right shrink-0">
+          <div className="text-right shrink-0 flex flex-col items-end gap-1">
             <div className="font-mono-num text-sm font-bold text-[#282829]">
               {formatCurrency(ord.total)}
             </div>
@@ -312,6 +328,17 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
             >
               {saldo > 0 ? `Saldo ${formatCurrency(saldo)}` : 'Liquidado'}
             </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setTicketOrder(ord);
+              }}
+              className="mt-0.5 px-2 py-1 rounded-md border border-neutral-200 bg-white text-[11px] text-neutral-600 hover:text-[#282829] inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Printer className="w-3 h-3" />
+              <span>Remisión</span>
+            </button>
           </div>
         </button>
       </div>
@@ -495,7 +522,8 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
                   <th className="py-2.5 px-3">Etapa</th>
                   <th className="py-2.5 px-3 text-right">Total</th>
                   <th className="py-2.5 px-3 text-right">Pagado</th>
-                  <th className="py-2.5 pl-3 text-right">Saldo</th>
+                  <th className="py-2.5 px-3 text-right">Saldo</th>
+                  <th className="py-2.5 pl-2 pr-3 text-right w-9" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100">{filtered.map(renderRowDesktop)}</tbody>
@@ -577,7 +605,8 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
                       <th className="py-2 px-3">Etapa</th>
                       <th className="py-2 px-3 text-right">Total</th>
                       <th className="py-2 px-3 text-right">Pagado</th>
-                      <th className="py-2 pl-3 text-right">Saldo</th>
+                      <th className="py-2 px-3 text-right">Saldo</th>
+                      <th className="py-2 pl-2 pr-3 text-right w-9" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-100">
@@ -611,6 +640,13 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
           onClose={() => setBulkConfirmOpen(false)}
         />
       )}
+
+      <RemisionTicketModal
+        order={ticketOrder}
+        config={data.config}
+        pagos={data.pagos}
+        onClose={() => setTicketOrder(null)}
+      />
     </section>
   );
 };

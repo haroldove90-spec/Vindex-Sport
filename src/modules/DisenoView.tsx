@@ -4,15 +4,23 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  ExternalLink,
+  FileText,
+  Link2,
   Palette,
+  Plus,
   Search,
+  Trash2,
   Upload,
+  UploadCloud,
+  X,
 } from 'lucide-react';
 import { AnotacionesCard } from '../components/AnotacionesCard';
 import { BulkActionBar } from '../components/BulkActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useVindexStore } from '../context/VindexStoreContext';
 import { useMultiSelect } from '../hooks/useMultiSelect';
+import type { Pedido } from '../types/vindex';
 import {
   formatShortDate,
   getLocalDateOffsetIso,
@@ -26,6 +34,9 @@ export const DisenoView: React.FC = () => {
   const [search, setSearch] = useState('');
   const [techFilter, setTechFilter] = useState('ALL');
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const [arteModalOrder, setArteModalOrder] = useState<Pedido | null>(null);
+  const [arteUrl, setArteUrl] = useState('');
+  const [arteLabel, setArteLabel] = useState('');
 
   const todayIso = getLocalTodayIso();
   const tomorrowIso = getLocalDateOffsetIso(1);
@@ -65,14 +76,56 @@ export const DisenoView: React.FC = () => {
   const listIds = useMemo(() => list.map((p) => p.id), [list]);
   const selection = useMultiSelect(listIds);
 
-  const handleUploadSlot = (id: string, existingFiles: string[], current: number, required: number) => {
-    const next = Math.min(required, current + 1);
-    const newFile = `arte_${id}_v${next}.pdf`;
-    updatePedido(id, {
-      disenosSubidos: next,
-      disenoArchivos: existingFiles.includes(newFile)
-        ? existingFiles
-        : [...existingFiles, newFile],
+  const handleAddArteLink = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!arteModalOrder || !arteUrl.trim()) return;
+    const cleanUrl = arteUrl.trim();
+    const entry = arteLabel.trim() ? `${arteLabel.trim()} | ${cleanUrl}` : cleanUrl;
+    const currentFiles = arteModalOrder.disenoArchivos || [];
+    const nextFiles = [...currentFiles, entry];
+    updatePedido(arteModalOrder.id, {
+      disenoArchivos: nextFiles,
+      disenosSubidos: nextFiles.length,
+    });
+    setArteModalOrder({
+      ...arteModalOrder,
+      disenoArchivos: nextFiles,
+      disenosSubidos: nextFiles.length,
+    });
+    setArteUrl('');
+    setArteLabel('');
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!arteModalOrder || !e.target.files || e.target.files.length === 0) return;
+    const file = e.target.files[0];
+    const currentFiles = arteModalOrder.disenoArchivos || [];
+    const entry = `Archivo: ${file.name}`;
+    const nextFiles = [...currentFiles, entry];
+    updatePedido(arteModalOrder.id, {
+      disenoArchivos: nextFiles,
+      disenosSubidos: nextFiles.length,
+    });
+    setArteModalOrder({
+      ...arteModalOrder,
+      disenoArchivos: nextFiles,
+      disenosSubidos: nextFiles.length,
+    });
+    e.target.value = '';
+  };
+
+  const handleRemoveArte = (indexToRemove: number) => {
+    if (!arteModalOrder) return;
+    const currentFiles = arteModalOrder.disenoArchivos || [];
+    const nextFiles = currentFiles.filter((_: string, idx: number) => idx !== indexToRemove);
+    updatePedido(arteModalOrder.id, {
+      disenoArchivos: nextFiles,
+      disenosSubidos: nextFiles.length,
+    });
+    setArteModalOrder({
+      ...arteModalOrder,
+      disenoArchivos: nextFiles,
+      disenosSubidos: nextFiles.length,
     });
   };
 
@@ -288,30 +341,63 @@ export const DisenoView: React.FC = () => {
                   <div className="text-xs text-neutral-600">{ord.especificaciones}</div>
                 </div>
 
+                {/* Uploaded Files Chips */}
+                {(ord.disenoArchivos || []).length > 0 && (
+                  <div className="pt-1">
+                    <span className="text-[11px] font-semibold text-neutral-400 uppercase block mb-1">
+                      Artes y enlaces adjuntos:
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {ord.disenoArchivos.map((file, idx) => {
+                        const isLink = file.includes('http://') || file.includes('https://');
+                        const url = isLink
+                          ? file.includes('|')
+                            ? file.split('|')[1].trim()
+                            : file
+                          : '#';
+                        const label = file.includes('|') ? file.split('|')[0].trim() : file;
+                        return isLink ? (
+                          <a
+                            key={idx}
+                            href={url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1 rounded-lg border border-neutral-200 bg-[#F6F7F9] hover:bg-white text-xs font-medium text-[#282829] inline-flex items-center gap-1.5 transition-colors"
+                          >
+                            <ExternalLink className="w-3 h-3 text-neutral-400 shrink-0" />
+                            <span className="truncate max-w-[200px]">{label}</span>
+                          </a>
+                        ) : (
+                          <span
+                            key={idx}
+                            className="px-2.5 py-1 rounded-lg border border-neutral-200 bg-[#F6F7F9] text-xs font-medium text-[#282829] inline-flex items-center gap-1.5"
+                          >
+                            <FileText className="w-3 h-3 text-neutral-400 shrink-0" />
+                            <span className="truncate max-w-[200px]">{file}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {tab === 'todo' ? (
                   <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() =>
-                        handleUploadSlot(
-                          ord.id,
-                          ord.disenoArchivos,
-                          ord.disenosSubidos,
-                          ord.disenosRequeridos
-                        )
-                      }
+                      onClick={() => setArteModalOrder(ord)}
                       className="min-h-[40px] px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50 text-amber-900 text-xs font-semibold hover:bg-amber-100 flex items-center gap-2 cursor-pointer"
                     >
-                      <Upload className="w-3.5 h-3.5" />
+                      <UploadCloud className="w-3.5 h-3.5" />
                       <span className="tabular-nums">
-                        Subir diseño ({ord.disenosSubidos}/{ord.disenosRequeridos})
+                        Adjuntar arte / enlace ({ord.disenosSubidos}/{ord.disenosRequeridos})
                       </span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => handleFinishDesign(ord.id, ord.tecnica)}
-                      className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 flex items-center gap-1.5 cursor-pointer shadow-xs"
                     >
                       <Check className="w-4 h-4" />
                       <span>Terminar diseño</span>
@@ -346,6 +432,153 @@ export const DisenoView: React.FC = () => {
         }}
         onClose={() => setBulkConfirmOpen(false)}
       />
+
+      {/* Arte & Link Manager Modal */}
+      {arteModalOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md bg-white rounded-2xl border border-neutral-200 shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-neutral-100">
+              <div>
+                <h3 className="font-display text-base font-bold text-[#282829]">
+                  Artes de {arteModalOrder.folio}
+                </h3>
+                <p className="text-xs text-neutral-500 mt-0.5 truncate max-w-xs">
+                  {arteModalOrder.tituloTrabajo} · {arteModalOrder.clienteNombre}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setArteModalOrder(null)}
+                className="p-1.5 rounded-lg text-neutral-500 hover:bg-neutral-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+              {/* Add by URL */}
+              <form onSubmit={handleAddArteLink} className="space-y-2.5">
+                <label className="block text-xs font-bold text-[#282829] flex items-center gap-1.5">
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span>Enlace externo (Google Drive, Dropbox, Canva, Figma)</span>
+                </label>
+                <input
+                  type="url"
+                  value={arteUrl}
+                  onChange={(e) => setArteUrl(e.target.value)}
+                  placeholder="https://drive.google.com/..."
+                  className="w-full px-3 py-2 rounded-xl border border-neutral-200 text-xs focus:outline-none focus:border-[#282829]"
+                />
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={arteLabel}
+                    onChange={(e) => setArteLabel(e.target.value)}
+                    placeholder="Etiqueta opcional (ej. Frente y Espalda v2)"
+                    className="flex-1 px-3 py-2 rounded-xl border border-neutral-200 text-xs focus:outline-none focus:border-[#282829]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!arteUrl.trim()}
+                    className="px-3.5 py-2 rounded-xl bg-[#282829] text-white text-xs font-semibold hover:bg-black disabled:bg-neutral-200 disabled:text-neutral-400 flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Agregar</span>
+                  </button>
+                </div>
+              </form>
+
+              {/* Add by File Upload */}
+              <div className="pt-2 border-t border-neutral-100 space-y-2">
+                <label className="block text-xs font-bold text-[#282829] flex items-center gap-1.5">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>O adjuntar archivo desde tu equipo</span>
+                </label>
+                <input
+                  type="file"
+                  accept="image/*,.pdf,.ai,.eps,.psd,.cdr,.zip"
+                  onChange={handleFileUpload}
+                  className="w-full text-xs text-neutral-500 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-[#F6F7F9] file:text-[#282829] hover:file:bg-neutral-200 cursor-pointer"
+                />
+              </div>
+
+              {/* Current Files List */}
+              <div className="pt-2 border-t border-neutral-100 space-y-2">
+                <div className="text-xs font-semibold text-neutral-500 flex justify-between">
+                  <span>Artes registrados</span>
+                  <span className="tabular-nums">
+                    {(arteModalOrder.disenoArchivos || []).length} / {arteModalOrder.disenosRequeridos}
+                  </span>
+                </div>
+                {(arteModalOrder.disenoArchivos || []).length === 0 ? (
+                  <p className="text-xs text-neutral-400 py-3 text-center bg-[#F6F7F9] rounded-xl">
+                    No hay artes ni enlaces adjuntos todavía.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5 divide-y divide-neutral-100">
+                    {arteModalOrder.disenoArchivos.map((file: string, idx: number) => {
+                      const isLink = file.includes('http://') || file.includes('https://');
+                      const url = isLink
+                        ? file.includes('|')
+                          ? file.split('|')[1].trim()
+                          : file
+                        : '#';
+                      const label = file.includes('|') ? file.split('|')[0].trim() : file;
+
+                      return (
+                        <div
+                          key={idx}
+                          className="pt-1.5 flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0 flex items-center gap-2">
+                            {isLink ? (
+                              <ExternalLink className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                            ) : (
+                              <FileText className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+                            )}
+                            {isLink ? (
+                              <a
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-semibold text-blue-700 hover:underline truncate max-w-[240px]"
+                              >
+                                {label}
+                              </a>
+                            ) : (
+                              <span className="font-medium text-[#282829] truncate max-w-[240px]">
+                                {file}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveArte(idx)}
+                            className="p-1 rounded text-neutral-400 hover:text-red-600 cursor-pointer"
+                            title="Eliminar arte"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-neutral-50 border-t border-neutral-100 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setArteModalOrder(null)}
+                className="px-4 py-2 rounded-xl bg-[#282829] text-white text-xs font-semibold hover:bg-black cursor-pointer"
+              >
+                Listo
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

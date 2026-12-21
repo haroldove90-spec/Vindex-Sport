@@ -234,11 +234,40 @@ export const PorImprimirView: React.FC = () => {
                     <span className="font-semibold text-[#282829]">{ord.tallasResumen}</span>
                   </div>
                   <div>
-                    <span className="text-neutral-500 block">Archivos listos</span>
-                    <span className="font-semibold text-[#282829] tabular-nums">
-                      {ord.disenosSubidos}/{ord.disenosRequeridos} ·{' '}
-                      {ord.disenoArchivos.length > 0 ? ord.disenoArchivos.join(', ') : 'Arte validado'}
-                    </span>
+                    <span className="text-neutral-500 block mb-0.5">Artes listos para impresión</span>
+                    {(ord.disenoArchivos || []).length === 0 ? (
+                      <span className="font-semibold text-neutral-400">Arte validado</span>
+                    ) : (
+                      <div className="flex flex-wrap gap-1 mt-0.5">
+                        {ord.disenoArchivos.map((file, idx) => {
+                          const isLink = file.includes('http://') || file.includes('https://');
+                          const url = isLink
+                            ? file.includes('|')
+                              ? file.split('|')[1].trim()
+                              : file
+                            : '#';
+                          const label = file.includes('|') ? file.split('|')[0].trim() : file;
+                          return isLink ? (
+                            <a
+                              key={idx}
+                              href={url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-2 py-0.5 rounded bg-white border border-neutral-200 text-blue-700 hover:underline inline-flex items-center gap-1 font-semibold text-[11px]"
+                            >
+                              <span>{label}</span>
+                            </a>
+                          ) : (
+                            <span
+                              key={idx}
+                              className="px-2 py-0.5 rounded bg-white border border-neutral-200 text-[#282829] font-medium text-[11px]"
+                            >
+                              {file}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
 

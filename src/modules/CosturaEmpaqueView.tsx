@@ -352,11 +352,24 @@ export const CosturaEmpaqueView: React.FC = () => {
                   </div>
                 </div>
               ) : (
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-emerald-700 font-semibold">
-                    Empaque completado ({ord.cantidad}/{ord.cantidad} prendas)
-                  </span>
-                  <span className="text-neutral-500">Estado: {ord.etapa}</span>
+                <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="text-emerald-700 font-semibold">
+                      Empaque completado ({ord.cantidad}/{ord.cantidad} prendas)
+                    </span>
+                    <span className="text-neutral-400">·</span>
+                    <span className="text-neutral-600 font-medium">Estado: {ord.etapa}</span>
+                  </div>
+                  {ord.etapa === 'Terminado' && (
+                    <button
+                      type="button"
+                      onClick={() => cambiarEtapaPedido(ord.id, 'Entregado')}
+                      className="px-3.5 py-1.5 rounded-xl bg-[#282829] hover:bg-black text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Entregar al cliente</span>
+                    </button>
+                  )}
                 </div>
               )}
 
