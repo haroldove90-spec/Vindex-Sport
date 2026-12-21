@@ -8,16 +8,20 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { AnotacionesCard } from '../components/AnotacionesCard';
+import { BulkActionBar } from '../components/BulkActionBar';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ReprintModal } from '../components/ReprintModal';
 import { useVindexStore } from '../context/VindexStoreContext';
+import { useMultiSelect } from '../hooks/useMultiSelect';
 import type { Pedido } from '../types/vindex';
 import { formatDateTime, formatShortDate, getLocalTodayIso } from '../utils/formatters';
 
 export const ImpresoView: React.FC = () => {
-  const { data, regresarAPorImprimir } = useVindexStore();
+  const { data, regresarAPorImprimir, deletePedidos } = useVindexStore();
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState<string>('ALL');
   const [reprintOrder, setReprintOrder] = useState<Pedido | null>(null);
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
 
   const todayIso = getLocalTodayIso();
 
@@ -44,6 +48,9 @@ export const ImpresoView: React.FC = () => {
       })
       .sort((a, b) => (b.fechaImpresion || b.fechaEntrega).localeCompare(a.fechaImpresion || a.fechaEntrega));
   }, [printedOrders, search, stageFilter]);
+
+  const filteredIds = useMemo(() => filtered.map((p) => p.id), [filtered]);
+  const selection = useMultiSelect(filteredIds);
 
   const printedToday = printedOrders.filter(
     (p) => (p.fechaImpresion || '').startsWith(todayIso)
@@ -151,7 +158,31 @@ export const ImpresoView: React.FC = () => {
             ))}
           </div>
         )}
+
+        {filteredIds.length > 0 && (
+          <div className="pt-2 border-t border-neutral-100">
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-neutral-600 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={selection.allSelected(filteredIds)}
+                onChange={() => selection.toggleAll(filteredIds)}
+                className="w-4 h-4 accent-[#282829] rounded cursor-pointer"
+              />
+              <span>Seleccionar visibles ({filteredIds.length})</span>
+            </label>
+          </div>
+        )}
       </div>
+
+      <BulkActionBar
+        selectedCount={selection.selectedCount}
+        visibleCount={filteredIds.length}
+        allVisibleSelected={selection.allSelected(filteredIds)}
+        onSelectAllVisible={() => selection.toggleAll(filteredIds)}
+        onClear={selection.clear}
+        onDelete={() => setBulkConfirmOpen(true)}
+        entityLabel="trabajos"
+      />
 
       {/* Printed Jobs List */}
       {filtered.length === 0 ? (
@@ -164,13 +195,24 @@ export const ImpresoView: React.FC = () => {
         </div>
       ) : (
         <div className="space-y-3.5">
-          {filtered.map((ord) => (
+          {filtered.map((ord) => {
+            const checked = selection.isSelected(ord.id);
+            return (
             <div
               key={ord.id}
-              className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-5 space-y-4"
+              className={`bg-white border rounded-2xl p-4 sm:p-5 space-y-4 transition-colors ${
+                checked ? 'border-[#282829] ring-1 ring-[#282829]' : 'border-neutral-200'
+              }`}
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-neutral-100">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => selection.toggle(ord.id)}
+                    aria-label={`Seleccionar trabajo ${ord.folio}`}
+                    className="w-4 h-4 accent-[#282829] rounded cursor-pointer shrink-0"
+                  />
                   <span className="font-mono-num font-bold text-[#282829] bg-[#F6F7F9] px-2 py-0.5 rounded-lg">
                     {ord.folio}
                   </span>
@@ -227,7 +269,8 @@ export const ImpresoView: React.FC = () => {
 
               <AnotacionesCard pedido={ord} />
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -239,6 +282,22 @@ export const ImpresoView: React.FC = () => {
           if (reprintOrder) regresarAPorImprimir(reprintOrder.id, motivo);
         }}
         onClose={() => setReprintOrder(null)}
+      />
+
+      <ConfirmDialog
+        open={bulkConfirmOpen}
+        title={`Eliminar ${selection.selectedCount} ${
+          selection.selectedCount === 1 ? 'pedido' : 'pedidos'
+        }`}
+        description={`Se eliminarán permanentemente ${selection.selectedCount} ${
+          selection.selectedCount === 1 ? 'trabajo seleccionado' : 'trabajos seleccionados'
+        } junto con sus pagos vinculados.`}
+        confirmLabel={`Eliminar (${selection.selectedCount})`}
+        onConfirm={() => {
+          deletePedidos(selection.selectedIds);
+          selection.clear();
+        }}
+        onClose={() => setBulkConfirmOpen(false)}
       />
     </div>
   );

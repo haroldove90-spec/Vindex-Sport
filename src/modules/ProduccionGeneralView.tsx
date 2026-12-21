@@ -1,7 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, Layers, Search } from 'lucide-react';
 import { AnotacionesCard } from '../components/AnotacionesCard';
+import { BulkActionBar } from '../components/BulkActionBar';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useVindexStore } from '../context/VindexStoreContext';
+import { useMultiSelect } from '../hooks/useMultiSelect';
 import type { EtapaPedido, Pedido } from '../types/vindex';
 import { formatShortDate, isPrintableTecnica } from '../utils/formatters';
 
@@ -56,10 +59,11 @@ function getPrevStage(ord: Pedido): EtapaPedido | null {
 }
 
 export const ProduccionGeneralView: React.FC = () => {
-  const { data, cambiarEtapaPedido } = useVindexStore();
+  const { data, cambiarEtapaPedido, deletePedidos } = useVindexStore();
   const [tab, setTab] = useState<'todo' | 'done'>('todo');
   const [search, setSearch] = useState('');
   const [areaFilter, setAreaFilter] = useState<string>('ALL');
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
 
   const activeOrders = useMemo(
     () => data.pedidos.filter((p) => p.etapa !== 'Terminado' && p.etapa !== 'Entregado'),
@@ -86,6 +90,9 @@ export const ProduccionGeneralView: React.FC = () => {
       })
       .sort((a, b) => a.fechaEntrega.localeCompare(b.fechaEntrega));
   }, [tab, activeOrders, doneOrders, search, areaFilter]);
+
+  const filteredIds = useMemo(() => filtered.map((p) => p.id), [filtered]);
+  const selection = useMultiSelect(filteredIds);
 
   const advanceNextStage = (ord: Pedido) => {
     const next = getNextStage(ord);
@@ -162,39 +169,65 @@ export const ProduccionGeneralView: React.FC = () => {
       </div>
 
       {/* Filters */}
-      <div className="bg-white border border-neutral-200 rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar folio, cliente, técnica o trabajo..."
-            className="w-full min-h-[40px] pl-10 pr-4 py-2 rounded-xl border border-neutral-200 text-sm focus:outline-none focus:border-[#282829]"
-          />
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 space-y-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar folio, cliente, técnica o trabajo..."
+              className="w-full min-h-[40px] pl-10 pr-4 py-2 rounded-xl border border-neutral-200 text-sm focus:outline-none focus:border-[#282829]"
+            />
+          </div>
+
+          <div className="inline-flex p-1 bg-[#F6F7F9] rounded-xl self-start">
+            <button
+              type="button"
+              onClick={() => setTab('todo')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                tab === 'todo' ? 'bg-white text-[#282829] shadow-xs' : 'text-neutral-500'
+              }`}
+            >
+              En proceso ({activeOrders.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('done')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                tab === 'done' ? 'bg-white text-[#282829] shadow-xs' : 'text-neutral-500'
+              }`}
+            >
+              Terminados ({doneOrders.length})
+            </button>
+          </div>
         </div>
 
-        <div className="inline-flex p-1 bg-[#F6F7F9] rounded-xl self-start">
-          <button
-            type="button"
-            onClick={() => setTab('todo')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-              tab === 'todo' ? 'bg-white text-[#282829] shadow-xs' : 'text-neutral-500'
-            }`}
-          >
-            En proceso ({activeOrders.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('done')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-              tab === 'done' ? 'bg-white text-[#282829] shadow-xs' : 'text-neutral-500'
-            }`}
-          >
-            Terminados ({doneOrders.length})
-          </button>
-        </div>
+        {filteredIds.length > 0 && (
+          <div className="pt-2 border-t border-neutral-100">
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-neutral-600 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={selection.allSelected(filteredIds)}
+                onChange={() => selection.toggleAll(filteredIds)}
+                className="w-4 h-4 accent-[#282829] rounded cursor-pointer"
+              />
+              <span>Seleccionar visibles ({filteredIds.length})</span>
+            </label>
+          </div>
+        )}
       </div>
+
+      <BulkActionBar
+        selectedCount={selection.selectedCount}
+        visibleCount={filteredIds.length}
+        allVisibleSelected={selection.allSelected(filteredIds)}
+        onSelectAllVisible={() => selection.toggleAll(filteredIds)}
+        onClear={selection.clear}
+        onDelete={() => setBulkConfirmOpen(true)}
+        entityLabel="órdenes"
+      />
 
       {/* Cards */}
       {filtered.length === 0 ? (
@@ -210,13 +243,23 @@ export const ProduccionGeneralView: React.FC = () => {
           {filtered.map((ord) => {
             const stageIdx = PIPELINE_ORDER.indexOf(ord.etapa);
             const pct = Math.round(((stageIdx + 1) / PIPELINE_ORDER.length) * 100);
+            const checked = selection.isSelected(ord.id);
             return (
               <div
                 key={ord.id}
-                className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-5 space-y-3.5"
+                className={`bg-white border rounded-2xl p-4 sm:p-5 space-y-3.5 transition-colors ${
+                  checked ? 'border-[#282829] ring-1 ring-[#282829]' : 'border-neutral-200'
+                }`}
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => selection.toggle(ord.id)}
+                      aria-label={`Seleccionar orden ${ord.folio}`}
+                      className="w-4 h-4 accent-[#282829] rounded cursor-pointer shrink-0"
+                    />
                     <span className="font-mono-num font-bold text-[#282829] bg-[#F6F7F9] px-2 py-0.5 rounded-lg">
                       {ord.folio}
                     </span>
@@ -286,6 +329,22 @@ export const ProduccionGeneralView: React.FC = () => {
           })}
         </div>
       )}
+
+      <ConfirmDialog
+        open={bulkConfirmOpen}
+        title={`Eliminar ${selection.selectedCount} ${
+          selection.selectedCount === 1 ? 'orden' : 'órdenes'
+        }`}
+        description={`Se eliminarán permanentemente ${selection.selectedCount} ${
+          selection.selectedCount === 1 ? 'orden seleccionada' : 'órdenes seleccionadas'
+        } junto con sus pagos vinculados.`}
+        confirmLabel={`Eliminar (${selection.selectedCount})`}
+        onConfirm={() => {
+          deletePedidos(selection.selectedIds);
+          selection.clear();
+        }}
+        onClose={() => setBulkConfirmOpen(false)}
+      />
     </div>
   );
 };

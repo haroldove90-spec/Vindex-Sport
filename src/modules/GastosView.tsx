@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Download, Plus, Receipt, Search, Trash2, X } from 'lucide-react';
+import { BulkActionBar } from '../components/BulkActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useVindexStore } from '../context/VindexStoreContext';
+import { useMultiSelect } from '../hooks/useMultiSelect';
 import type { Gasto } from '../types/vindex';
 import { downloadCSV, formatCurrency, formatShortDate, getLocalTodayIso } from '../utils/formatters';
 
@@ -15,11 +17,12 @@ const CATEGORIES: Gasto['categoria'][] = [
 ];
 
 export const GastosView: React.FC = () => {
-  const { data, activeAuthorName, addGasto, deleteGasto } = useVindexStore();
+  const { data, activeAuthorName, addGasto, deleteGasto, deleteGastos } = useVindexStore();
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('ALL');
   const [modalOpen, setModalOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<Gasto | null>(null);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
 
   const [form, setForm] = useState<{
     concepto: string;
@@ -43,6 +46,9 @@ export const GastosView: React.FC = () => {
       );
     });
   }, [data.gastos, search, catFilter]);
+
+  const filteredIds = useMemo(() => filtered.map((g) => g.id), [filtered]);
+  const selection = useMultiSelect(filteredIds);
 
   const totalGastos = filtered.reduce((s, g) => s + g.monto, 0);
 
@@ -149,6 +155,16 @@ export const GastosView: React.FC = () => {
           </select>
         </div>
 
+        <BulkActionBar
+          selectedCount={selection.selectedCount}
+          visibleCount={filteredIds.length}
+          allVisibleSelected={selection.allSelected(filteredIds)}
+          onSelectAllVisible={() => selection.toggleAll(filteredIds)}
+          onClear={selection.clear}
+          onDelete={() => setConfirmBulkDelete(true)}
+          entityLabel="gastos"
+        />
+
         {filtered.length === 0 ? (
           <div className="py-12 text-center border-t border-neutral-100">
             <Receipt className="w-10 h-10 text-neutral-300 mx-auto mb-3" />
@@ -159,6 +175,15 @@ export const GastosView: React.FC = () => {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-neutral-100 text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">
+                  <th className="py-3 pr-2 w-9">
+                    <input
+                      type="checkbox"
+                      checked={selection.allSelected(filteredIds)}
+                      onChange={() => selection.toggleAll(filteredIds)}
+                      className="w-4 h-4 accent-[#282829] rounded cursor-pointer"
+                      aria-label="Seleccionar todos los gastos"
+                    />
+                  </th>
                   <th className="py-3 pr-4">Fecha</th>
                   <th className="py-3 px-4">Concepto</th>
                   <th className="py-3 px-4">Categoría</th>
@@ -169,7 +194,21 @@ export const GastosView: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-neutral-100 text-sm">
                 {filtered.map((g) => (
-                  <tr key={g.id} className="hover:bg-neutral-50/80">
+                  <tr
+                    key={g.id}
+                    className={
+                      selection.isSelected(g.id) ? 'bg-neutral-100/80' : 'hover:bg-neutral-50/80'
+                    }
+                  >
+                    <td className="py-3.5 pr-2">
+                      <input
+                        type="checkbox"
+                        checked={selection.isSelected(g.id)}
+                        onChange={() => selection.toggle(g.id)}
+                        className="w-4 h-4 accent-[#282829] rounded cursor-pointer"
+                        aria-label={`Seleccionar gasto ${g.concepto}`}
+                      />
+                    </td>
                     <td className="py-3.5 pr-4 text-xs text-neutral-600 tabular-nums">
                       {formatShortDate(g.fecha)}
                     </td>
@@ -303,6 +342,17 @@ export const GastosView: React.FC = () => {
           if (confirmDelete) deleteGasto(confirmDelete.id);
         }}
         onClose={() => setConfirmDelete(null)}
+      />
+      <ConfirmDialog
+        open={confirmBulkDelete}
+        title={`Eliminar ${selection.selectedCount} gastos`}
+        description={`¿Seguro que deseas eliminar los ${selection.selectedCount} gastos seleccionados? La utilidad mensual en Dashboard se actualizará automáticamente.`}
+        confirmLabel={`Eliminar (${selection.selectedCount})`}
+        onConfirm={() => {
+          deleteGastos(selection.selectedIds);
+          selection.clear();
+        }}
+        onClose={() => setConfirmBulkDelete(false)}
       />
     </div>
   );

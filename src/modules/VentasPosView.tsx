@@ -12,12 +12,14 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { BulkActionBar } from '../components/BulkActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { NuevoPedidoModal } from '../components/NuevoPedidoModal';
 import { OrderDetailModal } from '../components/OrderDetailModal';
 import { PedidosRelacionList } from '../components/PedidosRelacionList';
 import { TicketModal } from '../components/TicketModal';
 import { useVindexStore } from '../context/VindexStoreContext';
+import { useMultiSelect } from '../hooks/useMultiSelect';
 import type { Pedido, VentaItem, VentaPos } from '../types/vindex';
 import {
   formatCurrency,
@@ -35,7 +37,8 @@ interface PosTab {
 }
 
 export const VentasPosView: React.FC = () => {
-  const { data, addVenta, deleteVenta, setActiveModule, effectiveRoleModules } = useVindexStore();
+  const { data, addVenta, deleteVenta, deleteVentas, setActiveModule, effectiveRoleModules } =
+    useVindexStore();
   const [tabs, setTabs] = useState<PosTab[]>([
     {
       id: 'tab-1',
@@ -52,10 +55,14 @@ export const VentasPosView: React.FC = () => {
   const [metodoPago, setMetodoPago] = useState<VentaPos['metodoPago']>('Efectivo');
   const [ticketVenta, setTicketVenta] = useState<VentaPos | null>(null);
   const [confirmCancelVenta, setConfirmCancelVenta] = useState<VentaPos | null>(null);
+  const [bulkCancelOpen, setBulkCancelOpen] = useState(false);
   const [newOrderOpen, setNewOrderOpen] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [lastCreatedOrder, setLastCreatedOrder] = useState<Pedido | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+
+  const ventaIds = useMemo(() => data.ventas.map((v) => v.id), [data.ventas]);
+  const ventaSelection = useMultiSelect(ventaIds);
 
   const selectedOrder = useMemo(
     () => (selectedOrderId ? data.pedidos.find((p) => p.id === selectedOrderId) || null : null),
@@ -517,48 +524,92 @@ export const VentasPosView: React.FC = () => {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-5 max-h-[65vh] overflow-y-auto divide-y divide-neutral-100">
+            <div className="p-5 max-h-[65vh] overflow-y-auto space-y-3">
               {data.ventas.length === 0 ? (
                 <p className="text-sm text-neutral-500 text-center py-8">
                   Aún no hay ventas de mostrador registradas.
                 </p>
               ) : (
-                data.ventas.map((v) => (
-                  <div key={v.id} className="py-3 flex items-center justify-between gap-3 text-sm">
-                    <div>
-                      <div className="font-semibold text-[#282829]">
-                        <span className="font-mono-num">{v.folio}</span> · {v.clienteNombre}
-                      </div>
-                      <div className="text-xs text-neutral-500">
-                        {formatShortDate(v.fecha)} · {v.metodoPago} · {v.items.length} artículos
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <div className="font-mono-num font-bold text-emerald-700 mr-1">
-                        {formatCurrency(v.total)}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setHistoryOpen(false);
-                          setTicketVenta(v);
-                        }}
-                        className="p-2 rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-[#282829] cursor-pointer"
-                        title="Ver / Imprimir ticket"
-                      >
-                        <Printer className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmCancelVenta(v)}
-                        className="p-2 rounded-lg text-neutral-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                        title="Cancelar venta"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
+                <>
+                  <div className="flex items-center justify-between pb-2 border-b border-neutral-100">
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-neutral-600 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={ventaSelection.allSelected(ventaIds)}
+                        onChange={() => ventaSelection.toggleAll(ventaIds)}
+                        className="w-4 h-4 accent-[#282829] rounded cursor-pointer"
+                      />
+                      <span>Seleccionar todas ({data.ventas.length})</span>
+                    </label>
                   </div>
-                ))
+
+                  <BulkActionBar
+                    selectedCount={ventaSelection.selectedCount}
+                    visibleCount={ventaIds.length}
+                    allVisibleSelected={ventaSelection.allSelected(ventaIds)}
+                    onSelectAllVisible={() => ventaSelection.toggleAll(ventaIds)}
+                    onClear={ventaSelection.clear}
+                    onDelete={() => setBulkCancelOpen(true)}
+                    entityLabel="ventas"
+                  />
+
+                  <div className="divide-y divide-neutral-100">
+                    {data.ventas.map((v) => {
+                      const checked = ventaSelection.isSelected(v.id);
+                      return (
+                        <div
+                          key={v.id}
+                          className={`py-3 px-2 rounded-lg flex items-center justify-between gap-3 text-sm transition-colors ${
+                            checked ? 'bg-neutral-100/80' : ''
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => ventaSelection.toggle(v.id)}
+                              aria-label={`Seleccionar venta ${v.folio}`}
+                              className="w-4 h-4 accent-[#282829] rounded cursor-pointer shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-semibold text-[#282829] truncate">
+                                <span className="font-mono-num">{v.folio}</span> · {v.clienteNombre}
+                              </div>
+                              <div className="text-xs text-neutral-500">
+                                {formatShortDate(v.fecha)} · {v.metodoPago} · {v.items.length}{' '}
+                                artículos
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <div className="font-mono-num font-bold text-emerald-700 mr-1">
+                              {formatCurrency(v.total)}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setHistoryOpen(false);
+                                setTicketVenta(v);
+                              }}
+                              className="p-2 rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-[#282829] cursor-pointer"
+                              title="Ver / Imprimir ticket"
+                            >
+                              <Printer className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmCancelVenta(v)}
+                              className="p-2 rounded-lg text-neutral-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                              title="Cancelar venta"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
               )}
             </div>
           </div>
@@ -605,6 +656,22 @@ export const VentasPosView: React.FC = () => {
           if (confirmCancelVenta) deleteVenta(confirmCancelVenta.id);
         }}
         onClose={() => setConfirmCancelVenta(null)}
+      />
+
+      <ConfirmDialog
+        open={bulkCancelOpen}
+        title={`Eliminar ${ventaSelection.selectedCount} ${
+          ventaSelection.selectedCount === 1 ? 'venta' : 'ventas'
+        }`}
+        description={`Se eliminarán permanentemente ${ventaSelection.selectedCount} ${
+          ventaSelection.selectedCount === 1 ? 'venta seleccionada' : 'ventas seleccionadas'
+        } junto con sus cobros vinculados en Pagos y Dashboard.`}
+        confirmLabel={`Eliminar (${ventaSelection.selectedCount})`}
+        onConfirm={() => {
+          deleteVentas(ventaSelection.selectedIds);
+          ventaSelection.clear();
+        }}
+        onClose={() => setBulkCancelOpen(false)}
       />
     </div>
   );

@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Download, Eye, Pencil, Phone, Plus, Search, Trash2, Users, X } from 'lucide-react';
+import { BulkActionBar } from '../components/BulkActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useVindexStore } from '../context/VindexStoreContext';
+import { useMultiSelect } from '../hooks/useMultiSelect';
 import type { Cliente } from '../types/vindex';
 import { downloadCSV, formatShortDate, getInitials } from '../utils/formatters';
 
@@ -13,7 +15,14 @@ const CATEGORIES: Cliente['categoria'][] = [
 ];
 
 export const ClientesView: React.FC = () => {
-  const { data, activeAuthorName, addCliente, updateCliente, deleteCliente } = useVindexStore();
+  const {
+    data,
+    activeAuthorName,
+    addCliente,
+    updateCliente,
+    deleteCliente,
+    deleteClientes,
+  } = useVindexStore();
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'Activo' | 'Inactivo'>('ALL');
@@ -21,6 +30,7 @@ export const ClientesView: React.FC = () => {
   const [editing, setEditing] = useState<Cliente | null>(null);
   const [viewing, setViewing] = useState<Cliente | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Cliente | null>(null);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
 
   const [form, setForm] = useState<{
     nombre: string;
@@ -49,6 +59,9 @@ export const ClientesView: React.FC = () => {
       );
     });
   }, [data.clientes, search, catFilter, statusFilter]);
+
+  const filteredIds = useMemo(() => filtered.map((c) => c.id), [filtered]);
+  const selection = useMultiSelect(filteredIds);
 
   const activeCount = data.clientes.filter((c) => c.estado === 'Activo').length;
   const inactiveCount = data.clientes.filter((c) => c.estado === 'Inactivo').length;
@@ -190,6 +203,16 @@ export const ClientesView: React.FC = () => {
           </div>
         </div>
 
+        <BulkActionBar
+          selectedCount={selection.selectedCount}
+          visibleCount={filteredIds.length}
+          allVisibleSelected={selection.allSelected(filteredIds)}
+          onSelectAllVisible={() => selection.toggleAll(filteredIds)}
+          onClear={selection.clear}
+          onDelete={() => setConfirmBulkDelete(true)}
+          entityLabel="clientes"
+        />
+
         {/* Empty State */}
         {filtered.length === 0 ? (
           <div className="py-12 text-center border-t border-neutral-100">
@@ -213,6 +236,15 @@ export const ClientesView: React.FC = () => {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-neutral-100 text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">
+                    <th className="py-3 pr-2 w-9">
+                      <input
+                        type="checkbox"
+                        checked={selection.allSelected(filteredIds)}
+                        onChange={() => selection.toggleAll(filteredIds)}
+                        className="w-4 h-4 accent-[#282829] rounded cursor-pointer"
+                        aria-label="Seleccionar todos los clientes"
+                      />
+                    </th>
                     <th className="py-3 pr-4">Cliente</th>
                     <th className="py-3 px-4">Celular</th>
                     <th className="py-3 px-4">Categoría</th>
@@ -223,7 +255,21 @@ export const ClientesView: React.FC = () => {
                 </thead>
                 <tbody className="divide-y divide-neutral-100 text-sm">
                   {filtered.map((c) => (
-                    <tr key={c.id} className="hover:bg-neutral-50/80 transition-colors">
+                    <tr
+                      key={c.id}
+                      className={`transition-colors ${
+                        selection.isSelected(c.id) ? 'bg-neutral-100/80' : 'hover:bg-neutral-50/80'
+                      }`}
+                    >
+                      <td className="py-3.5 pr-2">
+                        <input
+                          type="checkbox"
+                          checked={selection.isSelected(c.id)}
+                          onChange={() => selection.toggle(c.id)}
+                          className="w-4 h-4 accent-[#282829] rounded cursor-pointer"
+                          aria-label={`Seleccionar ${c.nombre}`}
+                        />
+                      </td>
                       <td className="py-3.5 pr-4">
                         <div className="flex items-center gap-3">
                           <div className="w-9 h-9 rounded-xl bg-[#F1F2F4] text-[#282829] font-display font-bold text-xs flex items-center justify-center shrink-0">
@@ -288,9 +334,25 @@ export const ClientesView: React.FC = () => {
 
             {/* Mobile Cards */}
             <div className="md:hidden divide-y divide-neutral-100 border-t border-neutral-100">
+              <label className="py-2.5 flex items-center gap-2 text-xs font-semibold text-neutral-600 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={selection.allSelected(filteredIds)}
+                  onChange={() => selection.toggleAll(filteredIds)}
+                  className="w-4 h-4 accent-[#282829] rounded"
+                />
+                <span>Seleccionar todos ({filteredIds.length})</span>
+              </label>
               {filtered.map((c) => (
                 <div key={c.id} className="py-3.5 flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3 min-w-0">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={selection.isSelected(c.id)}
+                      onChange={() => selection.toggle(c.id)}
+                      className="w-4 h-4 accent-[#282829] rounded mt-3 shrink-0"
+                      aria-label={`Seleccionar ${c.nombre}`}
+                    />
                     <div className="w-10 h-10 rounded-xl bg-[#F1F2F4] text-[#282829] font-display font-bold text-xs flex items-center justify-center shrink-0">
                       {getInitials(c.nombre)}
                     </div>
@@ -484,6 +546,17 @@ export const ClientesView: React.FC = () => {
           if (confirmDelete) deleteCliente(confirmDelete.id);
         }}
         onClose={() => setConfirmDelete(null)}
+      />
+      <ConfirmDialog
+        open={confirmBulkDelete}
+        title={`Eliminar ${selection.selectedCount} clientes`}
+        description={`¿Seguro que deseas eliminar los ${selection.selectedCount} clientes seleccionados? Sus pedidos anteriores conservarán su historial.`}
+        confirmLabel={`Eliminar (${selection.selectedCount})`}
+        onConfirm={() => {
+          deleteClientes(selection.selectedIds);
+          selection.clear();
+        }}
+        onClose={() => setConfirmBulkDelete(false)}
       />
     </div>
   );

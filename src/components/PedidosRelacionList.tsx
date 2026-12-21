@@ -8,6 +8,10 @@ import {
   Package,
   Search,
 } from 'lucide-react';
+import { BulkActionBar } from './BulkActionBar';
+import { ConfirmDialog } from './ConfirmDialog';
+import { useVindexStore } from '../context/VindexStoreContext';
+import { useMultiSelect } from '../hooks/useMultiSelect';
 import type { EtapaPedido, Pedido } from '../types/vindex';
 import {
   downloadCSV,
@@ -51,11 +55,13 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
   showInternalControls = true,
   hideExport = false,
 }) => {
+  const { deletePedidos } = useVindexStore();
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [hideDelivered, setHideDelivered] = useState(false);
   const [sortMode, setSortMode] = useState<SortMode>('fecha_entrega');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -90,6 +96,9 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
     });
   }, [pedidos, search, dateFilter, hideDelivered, sortMode, sortDir, showInternalControls]);
 
+  const filteredIds = useMemo(() => filtered.map((p) => p.id), [filtered]);
+  const selection = useMultiSelect(filteredIds);
+
   const groupedByDay = useMemo(() => {
     if (sortMode === 'remision') return [];
     const map = new Map<string, Pedido[]>();
@@ -105,6 +114,7 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
       saldoDia: items.reduce((s, o) => s + Math.max(0, o.total - o.pagado), 0),
       piezasDia: items.reduce((s, o) => s + o.cantidad, 0),
       items,
+      itemIds: items.map((o) => o.id),
     }));
   }, [filtered, sortMode]);
 
@@ -154,13 +164,32 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
       isClient ? !n.interna : true
     ).length;
     const saldo = Math.max(0, ord.total - ord.pagado);
+    const checked = !isClient && selection.isSelected(ord.id);
 
     return (
       <tr
         key={ord.id}
         onClick={() => onSelectOrder(ord)}
-        className="hover:bg-neutral-50 transition-colors cursor-pointer"
+        className={`transition-colors cursor-pointer ${
+          checked ? 'bg-neutral-100/80' : 'hover:bg-neutral-50'
+        }`}
       >
+        {!isClient && (
+          <td
+            className="py-3 pr-2 w-9"
+            onClick={(e) => {
+              e.stopPropagation();
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={checked}
+              onChange={() => selection.toggle(ord.id)}
+              aria-label={`Seleccionar pedido ${ord.folio}`}
+              className="w-4 h-4 accent-[#282829] rounded cursor-pointer align-middle"
+            />
+          </td>
+        )}
         <td className="py-3 pr-3 whitespace-nowrap">
           <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#282829] text-white font-mono-num text-xs font-bold">
             {ord.folio}
@@ -217,59 +246,75 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
       isClient ? !n.interna : true
     ).length;
     const saldo = Math.max(0, ord.total - ord.pagado);
+    const checked = !isClient && selection.isSelected(ord.id);
 
     return (
-      <button
+      <div
         key={ord.id}
-        type="button"
-        onClick={() => onSelectOrder(ord)}
-        className="w-full py-3.5 px-1 text-left flex items-start justify-between gap-3 cursor-pointer"
+        className={`py-3.5 px-1.5 flex items-start gap-2.5 rounded-lg transition-colors ${
+          checked ? 'bg-neutral-100/80' : ''
+        }`}
       >
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="px-2 py-0.5 rounded-md bg-[#282829] text-white font-mono-num font-bold text-[11px]">
-              {ord.folio}
-            </span>
-            <span className="text-neutral-600 font-medium">
-              {getWeekdayLabel(ord.fechaEntrega)} · {formatShortDate(ord.fechaEntrega)}
-            </span>
-          </div>
-          <div className="font-semibold text-sm text-[#282829] truncate flex items-center gap-1.5">
-            <span className="truncate">{ord.tituloTrabajo}</span>
-            {visibleNotes > 0 && (
-              <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-amber-800 shrink-0">
-                <MessageSquareText className="w-3 h-3" />
-                {visibleNotes}
+        {!isClient && (
+          <input
+            type="checkbox"
+            checked={checked}
+            onChange={() => selection.toggle(ord.id)}
+            aria-label={`Seleccionar pedido ${ord.folio}`}
+            className="w-4 h-4 accent-[#282829] rounded cursor-pointer mt-1 shrink-0"
+          />
+        )}
+        <button
+          type="button"
+          onClick={() => onSelectOrder(ord)}
+          className="flex-1 min-w-0 text-left flex items-start justify-between gap-3 cursor-pointer"
+        >
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="px-2 py-0.5 rounded-md bg-[#282829] text-white font-mono-num font-bold text-[11px]">
+                {ord.folio}
               </span>
-            )}
+              <span className="text-neutral-600 font-medium">
+                {getWeekdayLabel(ord.fechaEntrega)} · {formatShortDate(ord.fechaEntrega)}
+              </span>
+            </div>
+            <div className="font-semibold text-sm text-[#282829] truncate flex items-center gap-1.5">
+              <span className="truncate">{ord.tituloTrabajo}</span>
+              {visibleNotes > 0 && (
+                <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-amber-800 shrink-0">
+                  <MessageSquareText className="w-3 h-3" />
+                  {visibleNotes}
+                </span>
+              )}
+            </div>
+            <div className="text-xs text-neutral-500 truncate">
+              {ord.clienteNombre} · {ord.cantidad} pzas · Reg. {formatShortDate(ord.fechaInicio)}
+            </div>
+            <span
+              className={`inline-block px-2 py-0.5 rounded-md border text-[11px] font-medium ${
+                PEDIDO_STAGE_STYLE[ord.etapa]
+              }`}
+            >
+              {ord.etapa}
+            </span>
           </div>
-          <div className="text-xs text-neutral-500 truncate">
-            {ord.clienteNombre} · {ord.cantidad} pzas · Reg. {formatShortDate(ord.fechaInicio)}
+          <div className="text-right shrink-0">
+            <div className="font-mono-num text-sm font-bold text-[#282829]">
+              {formatCurrency(ord.total)}
+            </div>
+            <div className="text-[11px] text-emerald-700 font-mono-num">
+              Pagado {formatCurrency(ord.pagado)}
+            </div>
+            <div
+              className={`text-[11px] font-mono-num font-semibold ${
+                saldo > 0 ? 'text-red-600' : 'text-emerald-700'
+              }`}
+            >
+              {saldo > 0 ? `Saldo ${formatCurrency(saldo)}` : 'Liquidado'}
+            </div>
           </div>
-          <span
-            className={`inline-block px-2 py-0.5 rounded-md border text-[11px] font-medium ${
-              PEDIDO_STAGE_STYLE[ord.etapa]
-            }`}
-          >
-            {ord.etapa}
-          </span>
-        </div>
-        <div className="text-right shrink-0">
-          <div className="font-mono-num text-sm font-bold text-[#282829]">
-            {formatCurrency(ord.total)}
-          </div>
-          <div className="text-[11px] text-emerald-700 font-mono-num">
-            Pagado {formatCurrency(ord.pagado)}
-          </div>
-          <div
-            className={`text-[11px] font-mono-num font-semibold ${
-              saldo > 0 ? 'text-red-600' : 'text-emerald-700'
-            }`}
-          >
-            {saldo > 0 ? `Saldo ${formatCurrency(saldo)}` : 'Liquidado'}
-          </div>
-        </div>
-      </button>
+        </button>
+      </div>
     );
   };
 
@@ -381,6 +426,19 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
         </div>
       )}
 
+      {/* Bulk action bar */}
+      {!isClient && (
+        <BulkActionBar
+          selectedCount={selection.selectedCount}
+          visibleCount={filteredIds.length}
+          allVisibleSelected={selection.allSelected(filteredIds)}
+          onSelectAllVisible={() => selection.toggleAll(filteredIds)}
+          onClear={selection.clear}
+          onDelete={() => setBulkConfirmOpen(true)}
+          entityLabel="pedidos"
+        />
+      )}
+
       {/* Totals strip */}
       {filtered.length > 0 && (
         <div className="grid grid-cols-3 gap-2.5 pt-1">
@@ -420,6 +478,17 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-neutral-100 text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">
+                  {!isClient && (
+                    <th className="py-2.5 pr-2 w-9">
+                      <input
+                        type="checkbox"
+                        checked={selection.allSelected(filteredIds)}
+                        onChange={() => selection.toggleAll(filteredIds)}
+                        aria-label="Seleccionar todos los pedidos visibles"
+                        className="w-4 h-4 accent-[#282829] rounded cursor-pointer align-middle"
+                      />
+                    </th>
+                  )}
                   <th className="py-2.5 pr-3">Remisión</th>
                   <th className="py-2.5 px-3">Día / Fecha</th>
                   <th className="py-2.5 px-3">Trabajo / Cliente</th>
@@ -432,16 +501,51 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
               <tbody className="divide-y divide-neutral-100">{filtered.map(renderRowDesktop)}</tbody>
             </table>
           </div>
-          <div className="md:hidden divide-y divide-neutral-100 border-t border-neutral-100">
-            {filtered.map(renderCardMobile)}
+          <div className="md:hidden border-t border-neutral-100">
+            {!isClient && filteredIds.length > 0 && (
+              <div className="py-2.5 px-1.5 border-b border-neutral-100">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-neutral-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={selection.allSelected(filteredIds)}
+                    onChange={() => selection.toggleAll(filteredIds)}
+                    className="w-4 h-4 accent-[#282829] rounded cursor-pointer"
+                  />
+                  <span>Seleccionar todos ({filteredIds.length})</span>
+                </label>
+              </div>
+            )}
+            <div className="divide-y divide-neutral-100">{filtered.map(renderCardMobile)}</div>
           </div>
         </>
       ) : (
         <div className="space-y-4">
+          {!isClient && filteredIds.length > 0 && (
+            <div className="flex items-center justify-between px-1">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-neutral-600 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={selection.allSelected(filteredIds)}
+                  onChange={() => selection.toggleAll(filteredIds)}
+                  className="w-4 h-4 accent-[#282829] rounded cursor-pointer"
+                />
+                <span>Seleccionar todos los visibles ({filteredIds.length})</span>
+              </label>
+            </div>
+          )}
           {groupedByDay.map((group) => (
             <div key={group.iso} className="border border-neutral-200 rounded-xl overflow-hidden">
               <div className="bg-[#F6F7F9] px-4 py-2.5 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2.5">
+                  {!isClient && (
+                    <input
+                      type="checkbox"
+                      checked={selection.allSelected(group.itemIds)}
+                      onChange={() => selection.toggleAll(group.itemIds)}
+                      aria-label={`Seleccionar pedidos del día ${group.label}`}
+                      className="w-4 h-4 accent-[#282829] rounded cursor-pointer"
+                    />
+                  )}
                   <span className="font-display text-sm font-bold text-[#282829]">
                     {group.label}
                   </span>
@@ -466,6 +570,7 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-neutral-100 text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">
+                      {!isClient && <th className="py-2 pr-2 w-9" />}
                       <th className="py-2 pr-3">Remisión</th>
                       <th className="py-2 px-3">Día / Fecha</th>
                       <th className="py-2 px-3">Trabajo / Cliente</th>
@@ -487,6 +592,24 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
             </div>
           ))}
         </div>
+      )}
+
+      {!isClient && (
+        <ConfirmDialog
+          open={bulkConfirmOpen}
+          title={`Eliminar ${selection.selectedCount} ${
+            selection.selectedCount === 1 ? 'pedido' : 'pedidos'
+          }`}
+          description={`Se eliminarán permanentemente ${selection.selectedCount} ${
+            selection.selectedCount === 1 ? 'pedido seleccionado' : 'pedidos seleccionados'
+          } junto con sus pagos vinculados en Pagos y Dashboard.`}
+          confirmLabel={`Eliminar (${selection.selectedCount})`}
+          onConfirm={() => {
+            deletePedidos(selection.selectedIds);
+            selection.clear();
+          }}
+          onClose={() => setBulkConfirmOpen(false)}
+        />
       )}
     </section>
   );

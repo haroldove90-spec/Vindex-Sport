@@ -1,18 +1,21 @@
 import React, { useMemo, useState } from 'react';
 import { Lock, Pencil, Plus, Search, Trash2, UserCog, X } from 'lucide-react';
+import { BulkActionBar } from '../components/BulkActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useVindexStore } from '../context/VindexStoreContext';
-import { MODULE_LABELS, ROLES_CONFIG, ROLE_MAP } from '../data/seedData';
+import { ROLES_CONFIG, ROLE_MAP, MODULE_LABELS } from '../data/seedData';
+import { useMultiSelect } from '../hooks/useMultiSelect';
 import type { ModuleId, RoleId, Usuario } from '../types/vindex';
 import { getInitials } from '../utils/formatters';
 
 export const UsuariosView: React.FC = () => {
-  const { data, addUsuario, updateUsuario, deleteUsuario } = useVindexStore();
+  const { data, addUsuario, updateUsuario, deleteUsuario, deleteUsuarios } = useVindexStore();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'Activo' | 'Inactivo'>('ALL');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Usuario | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Usuario | null>(null);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
 
   const [form, setForm] = useState<{
     nombre: string;
@@ -40,6 +43,15 @@ export const UsuariosView: React.FC = () => {
       );
     });
   }, [data.usuarios, search, statusFilter]);
+
+  const deletableIds = useMemo(
+    () =>
+      filtered
+        .filter((u) => u.username !== 'admin' && u.id !== 'usr-admin-root')
+        .map((u) => u.id),
+    [filtered]
+  );
+  const selection = useMultiSelect(deletableIds);
 
   const openNew = () => {
     setEditing(null);
@@ -143,6 +155,16 @@ export const UsuariosView: React.FC = () => {
           </div>
         </div>
 
+        <BulkActionBar
+          selectedCount={selection.selectedCount}
+          visibleCount={deletableIds.length}
+          allVisibleSelected={selection.allSelected(deletableIds)}
+          onSelectAllVisible={() => selection.toggleAll(deletableIds)}
+          onClear={selection.clear}
+          onDelete={() => setConfirmBulkDelete(true)}
+          entityLabel="usuarios"
+        />
+
         {filtered.length === 0 ? (
           <div className="py-12 text-center border-t border-neutral-100">
             <UserCog className="w-10 h-10 text-neutral-300 mx-auto mb-3" />
@@ -153,6 +175,16 @@ export const UsuariosView: React.FC = () => {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-neutral-100 text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">
+                  <th className="py-3 pr-2 w-9">
+                    <input
+                      type="checkbox"
+                      disabled={deletableIds.length === 0}
+                      checked={selection.allSelected(deletableIds)}
+                      onChange={() => selection.toggleAll(deletableIds)}
+                      className="w-4 h-4 accent-[#282829] rounded cursor-pointer disabled:opacity-40"
+                      aria-label="Seleccionar usuarios eliminables"
+                    />
+                  </th>
                   <th className="py-3 pr-4">Usuario</th>
                   <th className="py-3 px-4">Rol</th>
                   <th className="py-3 px-4">Permisos</th>
@@ -162,8 +194,26 @@ export const UsuariosView: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100 text-sm">
-                {filtered.map((u) => (
-                  <tr key={u.id} className="hover:bg-neutral-50/80">
+                {filtered.map((u) => {
+                  const isProtected = u.username === 'admin' || u.id === 'usr-admin-root';
+                  return (
+                  <tr
+                    key={u.id}
+                    className={
+                      selection.isSelected(u.id) ? 'bg-neutral-100/80' : 'hover:bg-neutral-50/80'
+                    }
+                  >
+                    <td className="py-3.5 pr-2">
+                      {!isProtected && (
+                        <input
+                          type="checkbox"
+                          checked={selection.isSelected(u.id)}
+                          onChange={() => selection.toggle(u.id)}
+                          className="w-4 h-4 accent-[#282829] rounded cursor-pointer"
+                          aria-label={`Seleccionar ${u.nombre}`}
+                        />
+                      )}
+                    </td>
                     <td className="py-3.5 pr-4">
                       <div className="flex items-center gap-3">
                         <div className="w-9 h-9 rounded-xl bg-[#282829] text-white font-display font-bold text-xs flex items-center justify-center shrink-0">
@@ -224,7 +274,8 @@ export const UsuariosView: React.FC = () => {
                       )}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -364,6 +415,17 @@ export const UsuariosView: React.FC = () => {
           if (confirmDelete) deleteUsuario(confirmDelete.id);
         }}
         onClose={() => setConfirmDelete(null)}
+      />
+      <ConfirmDialog
+        open={confirmBulkDelete}
+        title={`Eliminar ${selection.selectedCount} usuarios`}
+        description={`¿Seguro que deseas eliminar las ${selection.selectedCount} cuentas de usuario seleccionadas?`}
+        confirmLabel={`Eliminar (${selection.selectedCount})`}
+        onConfirm={() => {
+          deleteUsuarios(selection.selectedIds);
+          selection.clear();
+        }}
+        onClose={() => setConfirmBulkDelete(false)}
       />
     </div>
   );

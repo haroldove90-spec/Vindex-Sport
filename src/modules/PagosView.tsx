@@ -12,8 +12,10 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { BulkActionBar } from '../components/BulkActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useVindexStore } from '../context/VindexStoreContext';
+import { useMultiSelect } from '../hooks/useMultiSelect';
 import type { Pago } from '../types/vindex';
 import { downloadCSV, formatCurrency, formatShortDate, getLocalTodayIso } from '../utils/formatters';
 
@@ -41,6 +43,7 @@ export const PagosView: React.FC = () => {
     setActiveClientId,
     addPago,
     deletePago,
+    deletePagos,
   } = useVindexStore();
   const now = new Date();
   const [search, setSearch] = useState('');
@@ -50,6 +53,7 @@ export const PagosView: React.FC = () => {
   const [addOpen, setAddOpen] = useState(false);
   const [corteOpen, setCorteOpen] = useState(false);
   const [confirmDeletePago, setConfirmDeletePago] = useState<Pago | null>(null);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
 
   const isClient = activeRole === 'cliente';
   const monthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
@@ -94,6 +98,9 @@ export const PagosView: React.FC = () => {
       );
     });
   }, [data.pagos, isClient, clientPedidoIds, activeClientObj, search, filterByMonth, monthKey]);
+
+  const filteredIds = useMemo(() => filtered.map((p) => p.id), [filtered]);
+  const selection = useMultiSelect(filteredIds);
 
   const totals = useMemo(() => {
     const total = filtered.reduce((s, p) => s + p.monto, 0);
@@ -355,6 +362,18 @@ export const PagosView: React.FC = () => {
           </div>
         </div>
 
+        {!isClient && (
+          <BulkActionBar
+            selectedCount={selection.selectedCount}
+            visibleCount={filteredIds.length}
+            allVisibleSelected={selection.allSelected(filteredIds)}
+            onSelectAllVisible={() => selection.toggleAll(filteredIds)}
+            onClear={selection.clear}
+            onDelete={() => setConfirmBulkDelete(true)}
+            entityLabel="pagos"
+          />
+        )}
+
         {filtered.length === 0 ? (
           <div className="py-12 text-center border-t border-neutral-100">
             <CreditCard className="w-10 h-10 text-neutral-300 mx-auto mb-3" />
@@ -368,6 +387,17 @@ export const PagosView: React.FC = () => {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-neutral-100 text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">
+                  {!isClient && (
+                    <th className="py-3 pr-2 w-9">
+                      <input
+                        type="checkbox"
+                        checked={selection.allSelected(filteredIds)}
+                        onChange={() => selection.toggleAll(filteredIds)}
+                        className="w-4 h-4 accent-[#282829] rounded cursor-pointer"
+                        aria-label="Seleccionar todos los pagos"
+                      />
+                    </th>
+                  )}
                   <th className="py-3 pr-4">Fecha</th>
                   <th className="py-3 px-4">Pedido / Cliente</th>
                   <th className="py-3 px-4">Tipo</th>
@@ -379,7 +409,23 @@ export const PagosView: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-neutral-100 text-sm">
                 {filtered.map((p) => (
-                  <tr key={p.id} className="hover:bg-neutral-50/80">
+                  <tr
+                    key={p.id}
+                    className={
+                      selection.isSelected(p.id) ? 'bg-neutral-100/80' : 'hover:bg-neutral-50/80'
+                    }
+                  >
+                    {!isClient && (
+                      <td className="py-3.5 pr-2">
+                        <input
+                          type="checkbox"
+                          checked={selection.isSelected(p.id)}
+                          onChange={() => selection.toggle(p.id)}
+                          className="w-4 h-4 accent-[#282829] rounded cursor-pointer"
+                          aria-label={`Seleccionar pago ${p.folio}`}
+                        />
+                      </td>
+                    )}
                     <td className="py-3.5 pr-4 text-xs text-neutral-600 tabular-nums whitespace-nowrap">
                       <div className="font-medium text-[#282829]">{formatShortDate(p.fecha)}</div>
                       <div className="text-neutral-400">{p.registradoPor}</div>
@@ -600,6 +646,17 @@ export const PagosView: React.FC = () => {
           if (confirmDeletePago) deletePago(confirmDeletePago.id);
         }}
         onClose={() => setConfirmDeletePago(null)}
+      />
+      <ConfirmDialog
+        open={confirmBulkDelete}
+        title={`Eliminar ${selection.selectedCount} pagos`}
+        description={`¿Seguro que deseas eliminar los ${selection.selectedCount} pagos seleccionados? Los saldos de los pedidos afectados se recalcularán automáticamente.`}
+        confirmLabel={`Eliminar (${selection.selectedCount})`}
+        onConfirm={() => {
+          deletePagos(selection.selectedIds);
+          selection.clear();
+        }}
+        onClose={() => setConfirmBulkDelete(false)}
       />
     </div>
   );

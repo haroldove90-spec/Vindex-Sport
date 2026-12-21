@@ -50,14 +50,17 @@ interface VindexContextValue {
   addCliente: (cliente: Omit<Cliente, 'id' | 'fechaRegistro'>) => Cliente;
   updateCliente: (id: string, patch: Partial<Cliente>) => void;
   deleteCliente: (id: string) => void;
+  deleteClientes: (ids: string[]) => void;
   // CRUD Productos
   addProducto: (producto: Omit<Producto, 'id'>) => Producto;
   updateProducto: (id: string, patch: Partial<Producto>) => void;
   deleteProducto: (id: string) => void;
+  deleteProductos: (ids: string[]) => void;
   // CRUD Pedidos y sincronización
   addPedido: (pedido: Omit<Pedido, 'id' | 'folio'>, metodoAnticipo?: Pago['metodo']) => Pedido;
   updatePedido: (id: string, patch: Partial<Pedido>) => void;
   deletePedido: (id: string) => void;
+  deletePedidos: (ids: string[]) => void;
   cambiarEtapaPedido: (
     pedidoId: string,
     nuevaEtapa: EtapaPedido,
@@ -70,16 +73,20 @@ interface VindexContextValue {
   // CRUD Pagos
   addPago: (pago: Omit<Pago, 'id' | 'saldoRestante'>) => void;
   deletePago: (id: string) => void;
+  deletePagos: (ids: string[]) => void;
   // Ventas POS
   addVenta: (venta: Omit<VentaPos, 'id' | 'folio'>) => VentaPos;
   deleteVenta: (ventaId: string) => void;
+  deleteVentas: (ventaIds: string[]) => void;
   // Gastos
   addGasto: (gasto: Omit<Gasto, 'id'>) => void;
   deleteGasto: (id: string) => void;
+  deleteGastos: (ids: string[]) => void;
   // Usuarios
   addUsuario: (usuario: Omit<Usuario, 'id'>) => void;
   updateUsuario: (id: string, patch: Partial<Usuario>) => void;
   deleteUsuario: (id: string) => void;
+  deleteUsuarios: (ids: string[]) => void;
   // Config
   updateConfig: (patch: Partial<BusinessConfig>) => void;
 }
@@ -494,12 +501,18 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     });
   };
 
-  const deleteCliente = (id: string) => {
-    void deleteRowsInSupabase('clientes', [id]);
+  const deleteClientes = (ids: string[]) => {
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    void deleteRowsInSupabase('clientes', ids);
     setData((prev) => ({
       ...prev,
-      clientes: prev.clientes.filter((c) => c.id !== id),
+      clientes: prev.clientes.filter((c) => !idSet.has(c.id)),
     }));
+  };
+
+  const deleteCliente = (id: string) => {
+    deleteClientes([id]);
   };
 
   const addProducto = (producto: Omit<Producto, 'id'>): Producto => {
@@ -538,12 +551,18 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     });
   };
 
-  const deleteProducto = (id: string) => {
-    void deleteRowsInSupabase('productos', [id]);
+  const deleteProductos = (ids: string[]) => {
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    void deleteRowsInSupabase('productos', ids);
     setData((prev) => ({
       ...prev,
-      productos: prev.productos.filter((p) => p.id !== id),
+      productos: prev.productos.filter((p) => !idSet.has(p.id)),
     }));
+  };
+
+  const deleteProducto = (id: string) => {
+    deleteProductos([id]);
   };
 
   const addPedido = (
@@ -610,15 +629,21 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     });
   };
 
-  const deletePedido = (id: string) => {
-    const linkedPagoIds = data.pagos.filter((pag) => pag.pedidoId === id).map((pag) => pag.id);
-    void deleteRowsInSupabase('pedidos', [id]);
+  const deletePedidos = (ids: string[]) => {
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    const linkedPagoIds = data.pagos.filter((pag) => idSet.has(pag.pedidoId)).map((pag) => pag.id);
+    void deleteRowsInSupabase('pedidos', ids);
     if (linkedPagoIds.length > 0) void deleteRowsInSupabase('pagos', linkedPagoIds);
     setData((prev) => ({
       ...prev,
-      pedidos: prev.pedidos.filter((p) => p.id !== id),
-      pagos: prev.pagos.filter((pag) => pag.pedidoId !== id),
+      pedidos: prev.pedidos.filter((p) => !idSet.has(p.id)),
+      pagos: prev.pagos.filter((pag) => !idSet.has(pag.pedidoId)),
     }));
+  };
+
+  const deletePedido = (id: string) => {
+    deletePedidos([id]);
   };
 
   const cambiarEtapaPedido = (
@@ -803,10 +828,12 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     });
   };
 
-  const deletePago = (id: string) => {
-    void deleteRowsInSupabase('pagos', [id]);
+  const deletePagos = (ids: string[]) => {
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    void deleteRowsInSupabase('pagos', ids);
     setData((prev) => {
-      const remainingPagos = prev.pagos.filter((p) => p.id !== id);
+      const remainingPagos = prev.pagos.filter((p) => !idSet.has(p.id));
       const synced = recalculateBalances(prev.pedidos, remainingPagos);
       return {
         ...prev,
@@ -814,6 +841,10 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
         pagos: synced.pagos,
       };
     });
+  };
+
+  const deletePago = (id: string) => {
+    deletePagos([id]);
   };
 
   const addVenta = (venta: Omit<VentaPos, 'id' | 'folio'>): VentaPos => {
@@ -850,15 +881,21 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return newVenta;
   };
 
-  const deleteVenta = (ventaId: string) => {
-    const linkedPagoIds = data.pagos.filter((p) => p.pedidoId === ventaId).map((p) => p.id);
-    void deleteRowsInSupabase('ventas', [ventaId]);
+  const deleteVentas = (ventaIds: string[]) => {
+    if (ventaIds.length === 0) return;
+    const idSet = new Set(ventaIds);
+    const linkedPagoIds = data.pagos.filter((p) => idSet.has(p.pedidoId)).map((p) => p.id);
+    void deleteRowsInSupabase('ventas', ventaIds);
     if (linkedPagoIds.length > 0) void deleteRowsInSupabase('pagos', linkedPagoIds);
     setData((prev) => ({
       ...prev,
-      ventas: prev.ventas.filter((v) => v.id !== ventaId),
-      pagos: prev.pagos.filter((p) => p.pedidoId !== ventaId),
+      ventas: prev.ventas.filter((v) => !idSet.has(v.id)),
+      pagos: prev.pagos.filter((p) => !idSet.has(p.pedidoId)),
     }));
+  };
+
+  const deleteVenta = (ventaId: string) => {
+    deleteVentas([ventaId]);
   };
 
   const addGasto = (gasto: Omit<Gasto, 'id'>) => {
@@ -876,12 +913,18 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }));
   };
 
-  const deleteGasto = (id: string) => {
-    void deleteRowsInSupabase('gastos', [id]);
+  const deleteGastos = (ids: string[]) => {
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    void deleteRowsInSupabase('gastos', ids);
     setData((prev) => ({
       ...prev,
-      gastos: prev.gastos.filter((g) => g.id !== id),
+      gastos: prev.gastos.filter((g) => !idSet.has(g.id)),
     }));
+  };
+
+  const deleteGasto = (id: string) => {
+    deleteGastos([id]);
   };
 
   const addUsuario = (usuario: Omit<Usuario, 'id'>) => {
@@ -898,12 +941,22 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }));
   };
 
-  const deleteUsuario = (id: string) => {
-    void deleteRowsInSupabase('usuarios', [id]);
+  const deleteUsuarios = (ids: string[]) => {
+    const safeIds = ids.filter((id) => {
+      const target = data.usuarios.find((u) => u.id === id);
+      return target && target.username !== 'admin' && target.id !== 'usr-admin-root';
+    });
+    if (safeIds.length === 0) return;
+    const idSet = new Set(safeIds);
+    void deleteRowsInSupabase('usuarios', safeIds);
     setData((prev) => ({
       ...prev,
-      usuarios: prev.usuarios.filter((u) => u.id !== id),
+      usuarios: prev.usuarios.filter((u) => !idSet.has(u.id)),
     }));
+  };
+
+  const deleteUsuario = (id: string) => {
+    deleteUsuarios([id]);
   };
 
   const updateConfig = (patch: Partial<BusinessConfig>) => {
@@ -935,12 +988,15 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
         addCliente,
         updateCliente,
         deleteCliente,
+        deleteClientes,
         addProducto,
         updateProducto,
         deleteProducto,
+        deleteProductos,
         addPedido,
         updatePedido,
         deletePedido,
+        deletePedidos,
         cambiarEtapaPedido,
         addAnotacion,
         deleteAnotacion,
@@ -948,13 +1004,17 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
         regresarAPorImprimir,
         addPago,
         deletePago,
+        deletePagos,
         addVenta,
         deleteVenta,
+        deleteVentas,
         addGasto,
         deleteGasto,
+        deleteGastos,
         addUsuario,
         updateUsuario,
         deleteUsuario,
+        deleteUsuarios,
         updateConfig,
       }}
     >

@@ -9,7 +9,10 @@ import {
   Upload,
 } from 'lucide-react';
 import { AnotacionesCard } from '../components/AnotacionesCard';
+import { BulkActionBar } from '../components/BulkActionBar';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useVindexStore } from '../context/VindexStoreContext';
+import { useMultiSelect } from '../hooks/useMultiSelect';
 import {
   formatShortDate,
   getLocalDateOffsetIso,
@@ -18,10 +21,11 @@ import {
 } from '../utils/formatters';
 
 export const DisenoView: React.FC = () => {
-  const { data, updatePedido, cambiarEtapaPedido } = useVindexStore();
+  const { data, updatePedido, cambiarEtapaPedido, deletePedidos } = useVindexStore();
   const [tab, setTab] = useState<'todo' | 'done'>('todo');
   const [search, setSearch] = useState('');
   const [techFilter, setTechFilter] = useState('ALL');
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
 
   const todayIso = getLocalTodayIso();
   const tomorrowIso = getLocalDateOffsetIso(1);
@@ -57,6 +61,9 @@ export const DisenoView: React.FC = () => {
       })
       .sort((a, b) => a.fechaEntrega.localeCompare(b.fechaEntrega));
   }, [tab, todoOrders, doneOrders, search, techFilter]);
+
+  const listIds = useMemo(() => list.map((p) => p.id), [list]);
+  const selection = useMultiSelect(listIds);
 
   const handleUploadSlot = (id: string, existingFiles: string[], current: number, required: number) => {
     const next = Math.min(required, current + 1);
@@ -201,7 +208,31 @@ export const DisenoView: React.FC = () => {
             ))}
           </div>
         )}
+
+        {listIds.length > 0 && (
+          <div className="pt-2 border-t border-neutral-100">
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-neutral-600 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={selection.allSelected(listIds)}
+                onChange={() => selection.toggleAll(listIds)}
+                className="w-4 h-4 accent-[#282829] rounded cursor-pointer"
+              />
+              <span>Seleccionar visibles ({listIds.length})</span>
+            </label>
+          </div>
+        )}
       </div>
+
+      <BulkActionBar
+        selectedCount={selection.selectedCount}
+        visibleCount={listIds.length}
+        allVisibleSelected={selection.allSelected(listIds)}
+        onSelectAllVisible={() => selection.toggleAll(listIds)}
+        onClear={selection.clear}
+        onDelete={() => setBulkConfirmOpen(true)}
+        entityLabel="trabajos"
+      />
 
       {/* Queue List */}
       {list.length === 0 ? (
@@ -216,13 +247,24 @@ export const DisenoView: React.FC = () => {
         </div>
       ) : (
         <div className="space-y-3">
-          {list.map((ord) => (
+          {list.map((ord) => {
+            const checked = selection.isSelected(ord.id);
+            return (
             <div
               key={ord.id}
-              className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-5 space-y-3"
+              className={`bg-white border rounded-2xl p-4 sm:p-5 space-y-3 transition-colors ${
+                checked ? 'border-[#282829] ring-1 ring-[#282829]' : 'border-neutral-200'
+              }`}
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-neutral-100">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => selection.toggle(ord.id)}
+                    aria-label={`Seleccionar trabajo ${ord.folio}`}
+                    className="w-4 h-4 accent-[#282829] rounded cursor-pointer shrink-0"
+                  />
                   <span className="font-mono-num font-bold text-[#282829] bg-[#F6F7F9] px-2 py-0.5 rounded-lg">
                     {ord.folio}
                   </span>
@@ -284,9 +326,26 @@ export const DisenoView: React.FC = () => {
 
               <AnotacionesCard pedido={ord} />
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
+
+      <ConfirmDialog
+        open={bulkConfirmOpen}
+        title={`Eliminar ${selection.selectedCount} ${
+          selection.selectedCount === 1 ? 'pedido' : 'pedidos'
+        }`}
+        description={`Se eliminarán permanentemente ${selection.selectedCount} ${
+          selection.selectedCount === 1 ? 'trabajo seleccionado' : 'trabajos seleccionados'
+        } junto con sus pagos vinculados.`}
+        confirmLabel={`Eliminar (${selection.selectedCount})`}
+        onConfirm={() => {
+          deletePedidos(selection.selectedIds);
+          selection.clear();
+        }}
+        onClose={() => setBulkConfirmOpen(false)}
+      />
     </div>
   );
 };

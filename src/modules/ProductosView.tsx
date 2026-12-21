@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Download, Pencil, Plus, Search, Shirt, Trash2, X } from 'lucide-react';
+import { BulkActionBar } from '../components/BulkActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useVindexStore } from '../context/VindexStoreContext';
+import { useMultiSelect } from '../hooks/useMultiSelect';
 import type { Producto } from '../types/vindex';
 import { downloadCSV, formatCurrency } from '../utils/formatters';
 
@@ -14,14 +16,22 @@ const TECHNIQUES: Producto['tecnica'][] = [
 ];
 
 export const ProductosView: React.FC = () => {
-  const { data, activeRole, activeAuthorName, addProducto, updateProducto, deleteProducto } =
-    useVindexStore();
+  const {
+    data,
+    activeRole,
+    activeAuthorName,
+    addProducto,
+    updateProducto,
+    deleteProducto,
+    deleteProductos,
+  } = useVindexStore();
   const [search, setSearch] = useState('');
   const [techFilter, setTechFilter] = useState<string>('ALL');
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'Sobre pedido' | 'Venta rápida'>('ALL');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Producto | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Producto | null>(null);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
 
   const isReadOnly = activeRole === 'cliente' || activeRole === 'diseno' || activeRole === 'produccion';
 
@@ -56,6 +66,9 @@ export const ProductosView: React.FC = () => {
       );
     });
   }, [data.productos, search, techFilter, typeFilter]);
+
+  const filteredIds = useMemo(() => filtered.map((p) => p.id), [filtered]);
+  const selection = useMultiSelect(filteredIds);
 
   const sobrePedidoCount = data.productos.filter((p) => p.tipo === 'Sobre pedido').length;
   const ventaRapidaCount = data.productos.filter((p) => p.tipo === 'Venta rápida').length;
@@ -201,6 +214,18 @@ export const ProductosView: React.FC = () => {
           </div>
         </div>
 
+        {!isReadOnly && (
+          <BulkActionBar
+            selectedCount={selection.selectedCount}
+            visibleCount={filteredIds.length}
+            allVisibleSelected={selection.allSelected(filteredIds)}
+            onSelectAllVisible={() => selection.toggleAll(filteredIds)}
+            onClear={selection.clear}
+            onDelete={() => setConfirmBulkDelete(true)}
+            entityLabel="productos"
+          />
+        )}
+
         {filtered.length === 0 ? (
           <div className="py-12 text-center border-t border-neutral-100">
             <Shirt className="w-10 h-10 text-neutral-300 mx-auto mb-3" />
@@ -215,6 +240,17 @@ export const ProductosView: React.FC = () => {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-neutral-100 text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">
+                    {!isReadOnly && (
+                      <th className="py-3 pr-2 w-9">
+                        <input
+                          type="checkbox"
+                          checked={selection.allSelected(filteredIds)}
+                          onChange={() => selection.toggleAll(filteredIds)}
+                          className="w-4 h-4 accent-[#282829] rounded cursor-pointer"
+                          aria-label="Seleccionar todos los productos"
+                        />
+                      </th>
+                    )}
                     <th className="py-3 pr-4">Producto</th>
                     <th className="py-3 px-4">Técnica</th>
                     <th className="py-3 px-4">Tipo</th>
@@ -226,7 +262,23 @@ export const ProductosView: React.FC = () => {
                 </thead>
                 <tbody className="divide-y divide-neutral-100 text-sm">
                   {filtered.map((p) => (
-                    <tr key={p.id} className="hover:bg-neutral-50/80 transition-colors">
+                    <tr
+                      key={p.id}
+                      className={`transition-colors ${
+                        selection.isSelected(p.id) ? 'bg-neutral-100/80' : 'hover:bg-neutral-50/80'
+                      }`}
+                    >
+                      {!isReadOnly && (
+                        <td className="py-3.5 pr-2">
+                          <input
+                            type="checkbox"
+                            checked={selection.isSelected(p.id)}
+                            onChange={() => selection.toggle(p.id)}
+                            className="w-4 h-4 accent-[#282829] rounded cursor-pointer"
+                            aria-label={`Seleccionar ${p.nombre}`}
+                          />
+                        </td>
+                      )}
                       <td className="py-3.5 pr-4">
                         <div className="flex items-center gap-3">
                           <div className="w-9 h-9 rounded-xl bg-[#F1F2F4] text-[#282829] flex items-center justify-center shrink-0">
@@ -284,12 +336,34 @@ export const ProductosView: React.FC = () => {
             </div>
 
             <div className="md:hidden divide-y divide-neutral-100 border-t border-neutral-100">
+              {!isReadOnly && (
+                <label className="py-2.5 flex items-center gap-2 text-xs font-semibold text-neutral-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={selection.allSelected(filteredIds)}
+                    onChange={() => selection.toggleAll(filteredIds)}
+                    className="w-4 h-4 accent-[#282829] rounded"
+                  />
+                  <span>Seleccionar todos ({filteredIds.length})</span>
+                </label>
+              )}
               {filtered.map((p) => (
                 <div key={p.id} className="py-3.5 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="font-semibold text-sm text-[#282829] truncate">{p.nombre}</div>
-                    <div className="text-xs text-neutral-500 mt-0.5">
-                      {p.tecnica} · {p.tipo} · Desde {p.piezasDesde} pza
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {!isReadOnly && (
+                      <input
+                        type="checkbox"
+                        checked={selection.isSelected(p.id)}
+                        onChange={() => selection.toggle(p.id)}
+                        className="w-4 h-4 accent-[#282829] rounded shrink-0"
+                        aria-label={`Seleccionar ${p.nombre}`}
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-[#282829] truncate">{p.nombre}</div>
+                      <div className="text-xs text-neutral-500 mt-0.5">
+                        {p.tecnica} · {p.tipo} · Desde {p.piezasDesde} pza
+                      </div>
                     </div>
                   </div>
                   <div className="text-right shrink-0">
@@ -467,6 +541,17 @@ export const ProductosView: React.FC = () => {
           if (confirmDelete) deleteProducto(confirmDelete.id);
         }}
         onClose={() => setConfirmDelete(null)}
+      />
+      <ConfirmDialog
+        open={confirmBulkDelete}
+        title={`Eliminar ${selection.selectedCount} productos`}
+        description={`¿Seguro que deseas eliminar los ${selection.selectedCount} productos seleccionados del catálogo?`}
+        confirmLabel={`Eliminar (${selection.selectedCount})`}
+        onConfirm={() => {
+          deleteProductos(selection.selectedIds);
+          selection.clear();
+        }}
+        onClose={() => setConfirmBulkDelete(false)}
       />
     </div>
   );
