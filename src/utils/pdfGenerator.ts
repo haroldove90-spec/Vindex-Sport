@@ -5,6 +5,7 @@ import { formatCurrency, formatShortDate } from './formatters';
 interface ExportPDFOptions {
   config?: BusinessConfig;
   pagos?: Pago[];
+  canViewPrices?: boolean;
 }
 
 /**
@@ -12,7 +13,7 @@ interface ExportPDFOptions {
  * Diseñado con estética limpia, tipografía vectorial nítida y apto para impresión directa.
  */
 export function exportOrderPDF(order: Pedido, options: ExportPDFOptions = {}): void {
-  const { config, pagos = [] } = options;
+  const { config, pagos = [], canViewPrices = true } = options;
   const isQuote = Boolean(order.isCotizacion) || order.folio.startsWith('C');
   const businessName = config?.nombreComercial || 'Vindex Sport';
 
@@ -47,9 +48,13 @@ export function exportOrderPDF(order: Pedido, options: ExportPDFOptions = {}): v
   }
 
   // Right-aligned Document Badge (Folio & Type)
-  const badgeTitle = isQuote ? 'COTIZACIÓN' : 'REMISIÓN DE PEDIDO';
+  const badgeTitle = !canViewPrices
+    ? 'FICHA TÉCNICA DE PRODUCCIÓN'
+    : isQuote
+      ? 'COTIZACIÓN'
+      : 'REMISIÓN DE PEDIDO';
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
+  doc.setFontSize(13);
   doc.setTextColor(225, 29, 72); // rose-600
   doc.text(badgeTitle, pageWidth - margin, y + 4, { align: 'right' });
 
@@ -149,7 +154,7 @@ export function exportOrderPDF(order: Pedido, options: ExportPDFOptions = {}): v
   doc.text('DESCRIPCIÓN DEL TRABAJO / PRENDA', margin + 8, y + 13);
   doc.text('TÉCNICA', margin + 260, y + 13);
   doc.text('CANTIDAD', margin + 370, y + 13);
-  doc.text('IMPORTE', pageWidth - margin - 8, y + 13, { align: 'right' });
+  doc.text(canViewPrices ? 'IMPORTE' : 'ESTADO', pageWidth - margin - 8, y + 13, { align: 'right' });
 
   y += 20;
 
@@ -181,7 +186,12 @@ export function exportOrderPDF(order: Pedido, options: ExportPDFOptions = {}): v
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
-  doc.text(formatCurrency(order.total), pageWidth - margin - 8, y + 20, { align: 'right' });
+  doc.text(
+    canViewPrices ? formatCurrency(order.total) : order.etapa,
+    pageWidth - margin - 8,
+    y + 20,
+    { align: 'right' }
+  );
 
   y += itemRowHeight + 10;
 
@@ -228,70 +238,93 @@ export function exportOrderPDF(order: Pedido, options: ExportPDFOptions = {}): v
     y += specsHeight + 12;
   }
 
-  // Financial Summary Box
+  // Financial or Technical Summary Box
   const saldo = Math.max(0, order.total - order.pagado);
   const financialBoxWidth = 240;
   const financialX = pageWidth - margin - financialBoxWidth;
 
-  doc.setFillColor(248, 249, 250);
-  doc.roundedRect(financialX, y, financialBoxWidth, isQuote ? 50 : 80, 6, 6, 'F');
-  doc.setDrawColor(229, 231, 235);
-  doc.roundedRect(financialX, y, financialBoxWidth, isQuote ? 50 : 80, 6, 6, 'S');
+  if (canViewPrices) {
+    doc.setFillColor(248, 249, 250);
+    doc.roundedRect(financialX, y, financialBoxWidth, isQuote ? 50 : 80, 6, 6, 'F');
+    doc.setDrawColor(229, 231, 235);
+    doc.roundedRect(financialX, y, financialBoxWidth, isQuote ? 50 : 80, 6, 6, 'S');
 
-  // Total
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(100, 100, 100);
-  doc.text('TOTAL:', financialX + 12, y + 18);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(40, 40, 41);
-  doc.text(formatCurrency(order.total) + ' MXN', financialX + financialBoxWidth - 12, y + 18, {
-    align: 'right',
-  });
-
-  if (!isQuote) {
-    // Anticipo / Pagado
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
-    doc.setTextColor(100, 100, 100);
-    doc.text('Anticipo / Pagado:', financialX + 12, y + 36);
+    // Total
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.5);
-    doc.setTextColor(16, 185, 129); // emerald-600
-    doc.text(formatCurrency(order.pagado) + ' MXN', financialX + financialBoxWidth - 12, y + 36, {
+    doc.setFontSize(9);
+    doc.setTextColor(100, 100, 100);
+    doc.text('TOTAL:', financialX + 12, y + 18);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(40, 40, 41);
+    doc.text(formatCurrency(order.total) + ' MXN', financialX + financialBoxWidth - 12, y + 18, {
       align: 'right',
     });
 
-    // Saldo Pendiente
+    if (!isQuote) {
+      // Anticipo / Pagado
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(100, 100, 100);
+      doc.text('Anticipo / Pagado:', financialX + 12, y + 36);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(16, 185, 129); // emerald-600
+      doc.text(formatCurrency(order.pagado) + ' MXN', financialX + financialBoxWidth - 12, y + 36, {
+        align: 'right',
+      });
+
+      // Saldo Pendiente
+      doc.setDrawColor(229, 231, 235);
+      doc.line(financialX + 12, y + 46, financialX + financialBoxWidth - 12, y + 46);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(saldo > 0 ? 225 : 40, saldo > 0 ? 29 : 40, saldo > 0 ? 72 : 41);
+      doc.text(saldo > 0 ? 'SALDO AL RECOGER:' : 'ESTADO:', financialX + 12, y + 64);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.text(
+        saldo > 0 ? formatCurrency(saldo) + ' MXN' : '100% LIQUIDADO',
+        financialX + financialBoxWidth - 12,
+        y + 64,
+        { align: 'right' }
+      );
+    } else {
+      // Quote conditions
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(115, 115, 115);
+      doc.text('Anticipo del 50% requerido al autorizar pedido.', financialX + 12, y + 36);
+    }
+
+    y += isQuote ? 65 : 95;
+  } else {
+    doc.setFillColor(248, 249, 250);
+    doc.roundedRect(financialX, y, financialBoxWidth, 54, 6, 6, 'F');
     doc.setDrawColor(229, 231, 235);
-    doc.line(financialX + 12, y + 46, financialX + financialBoxWidth - 12, y + 46);
+    doc.roundedRect(financialX, y, financialBoxWidth, 54, 6, 6, 'S');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.5);
-    doc.setTextColor(saldo > 0 ? 225 : 40, saldo > 0 ? 29 : 40, saldo > 0 ? 72 : 41);
-    doc.text(saldo > 0 ? 'SALDO AL RECOGER:' : 'ESTADO:', financialX + 12, y + 64);
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 100, 100);
+    doc.text('TOTAL PRENDAS:', financialX + 12, y + 18);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(12);
-    doc.text(
-      saldo > 0 ? formatCurrency(saldo) + ' MXN' : '100% LIQUIDADO',
-      financialX + financialBoxWidth - 12,
-      y + 64,
-      { align: 'right' }
-    );
-  } else {
-    // Quote conditions
+    doc.setFontSize(11);
+    doc.setTextColor(40, 40, 41);
+    doc.text(`${order.cantidad} pzs`, financialX + financialBoxWidth - 12, y + 18, { align: 'right' });
+
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(115, 115, 115);
-    doc.text('Anticipo del 50% requerido al autorizar pedido.', financialX + 12, y + 36);
-  }
+    doc.text('Ficha técnica de producción para taller y diseño.', financialX + 12, y + 36);
 
-  y += isQuote ? 65 : 95;
+    y += 65;
+  }
 
   // Payments breakdown table (for orders with registered payments)
   const orderPagos = pagos.filter((p) => p.pedidoId === order.id);
-  if (!isQuote && orderPagos.length > 0 && y < pageHeight - 140) {
+  if (canViewPrices && !isQuote && orderPagos.length > 0 && y < pageHeight - 140) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
     doc.setTextColor(40, 40, 41);

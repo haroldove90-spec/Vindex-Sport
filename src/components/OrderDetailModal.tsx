@@ -178,6 +178,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
   if (!order) return null;
 
   const isClient = activeRole === 'cliente';
+  const canViewPrices = activeRole === 'admin' || activeRole === 'ventas';
   const canEditStage = !isClient;
   const saldo = Math.max(0, order.total - order.pagado);
 
@@ -251,12 +252,12 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
 
               <button
                 type="button"
-                onClick={() => exportOrderPDF(order, { config: data.config, pagos: data.pagos })}
+                onClick={() => exportOrderPDF(order, { config: data.config, pagos: data.pagos, canViewPrices })}
                 className="min-h-[36px] px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
-                title="Descargar comprobante en documento PDF"
+                title={canViewPrices ? "Descargar comprobante en documento PDF" : "Descargar ficha técnica en PDF"}
               >
                 <FileDown className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Descargar PDF</span>
+                <span className="hidden sm:inline">{canViewPrices ? 'Descargar PDF' : 'Ficha Técnica PDF'}</span>
               </button>
 
               <button
@@ -329,22 +330,41 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                   {order.horaEntrega || '17:00'} hrs
                 </div>
               </div>
-              <div>
-                <div className="text-xs text-neutral-500">Financiero</div>
-                <div className="font-mono-num text-xs font-semibold text-[#282829]">
-                  Total {formatCurrency(order.total)} · Pagado {formatCurrency(order.pagado)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-neutral-500">Saldo pendiente</div>
-                <div className="font-mono-num text-xs font-semibold text-red-600">
-                  {saldo > 0 ? formatCurrency(saldo) : 'Liquidado'}
-                </div>
-              </div>
+              {canViewPrices ? (
+                <>
+                  <div>
+                    <div className="text-xs text-neutral-500">Financiero</div>
+                    <div className="font-mono-num text-xs font-semibold text-[#282829]">
+                      Total {formatCurrency(order.total)} · Pagado {formatCurrency(order.pagado)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-neutral-500">Saldo pendiente</div>
+                    <div className="font-mono-num text-xs font-semibold text-red-600">
+                      {saldo > 0 ? formatCurrency(saldo) : 'Liquidado'}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <div className="text-xs text-neutral-500">Técnica y arte</div>
+                    <div className="text-xs font-semibold text-[#282829]">
+                      {order.tecnica} · {order.disenosSubidos ? `${order.disenosSubidos} archivo(s)` : 'Sin archivos'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-neutral-500">Especificaciones</div>
+                    <div className="text-xs font-semibold text-[#282829] truncate">
+                      {order.especificaciones ? 'Con observaciones' : 'Estándar de taller'}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
 
-            {/* Quick Balance Collection & Delivery Action Bar */}
-            {canEditStage && (
+            {/* Quick Balance Collection & Delivery Action Bar (Only for admin and ventas) */}
+            {canEditStage && canViewPrices && (
               <div className="p-3.5 rounded-xl border border-neutral-200 bg-white space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <div>
@@ -570,65 +590,67 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
               </div>
             )}
 
-            {/* Past Payment Breakdown */}
-            <div>
-              <div className="text-xs font-semibold text-neutral-500 mb-1.5 flex items-center justify-between">
-                <span>Historial de pagos y abonos registrados ({orderPagos.length})</span>
-                <span className="font-mono-num font-bold text-emerald-700">
-                  Total pagado: {formatCurrency(order.pagado)}
-                </span>
-              </div>
-              {orderPagos.length > 0 ? (
-                <div className="bg-[#F6F7F9] rounded-xl border border-neutral-200 divide-y divide-neutral-200/70 overflow-hidden text-xs">
-                  {orderPagos.map((p: Pago) => (
-                    <div
-                      key={p.id}
-                      className="px-3.5 py-2.5 flex items-center justify-between text-neutral-700 font-mono-num hover:bg-neutral-100/60 transition-colors"
-                    >
-                      <div className="min-w-0 flex items-center gap-2">
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
-                            p.tipo === 'Liquidación'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : p.tipo === 'Anticipo'
-                                ? 'bg-rose-100 text-rose-800'
-                                : 'bg-blue-100 text-blue-800'
-                          }`}
-                        >
-                          {p.tipo}
-                        </span>
-                        <span className="text-xs text-[#282829] font-medium">{formatShortDate(p.fecha)}</span>
-                        <span className="text-neutral-400">·</span>
-                        <span className="text-xs text-neutral-600 font-semibold">{p.metodo}</span>
-                        {p.registradoPor && (
-                          <span className="text-neutral-400 text-[10px] hidden sm:inline">
-                            por {p.registradoPor}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2.5 shrink-0">
-                        <span className="font-bold text-emerald-700 text-xs">+{formatCurrency(p.monto)}</span>
-                        {canEditStage && (
-                          <button
-                            type="button"
-                            onClick={() => setPagoToDelete(p)}
-                            className="p-1 rounded text-neutral-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition-colors"
-                            title="Eliminar este abono y recalcular saldo"
+            {/* Past Payment Breakdown (Only for admin and ventas) */}
+            {canViewPrices && (
+              <div>
+                <div className="text-xs font-semibold text-neutral-500 mb-1.5 flex items-center justify-between">
+                  <span>Historial de pagos y abonos registrados ({orderPagos.length})</span>
+                  <span className="font-mono-num font-bold text-emerald-700">
+                    Total pagado: {formatCurrency(order.pagado)}
+                  </span>
+                </div>
+                {orderPagos.length > 0 ? (
+                  <div className="bg-[#F6F7F9] rounded-xl border border-neutral-200 divide-y divide-neutral-200/70 overflow-hidden text-xs">
+                    {orderPagos.map((p: Pago) => (
+                      <div
+                        key={p.id}
+                        className="px-3.5 py-2.5 flex items-center justify-between text-neutral-700 font-mono-num hover:bg-neutral-100/60 transition-colors"
+                      >
+                        <div className="min-w-0 flex items-center gap-2">
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                              p.tipo === 'Liquidación'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : p.tipo === 'Anticipo'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-blue-100 text-blue-800'
+                            }`}
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                            {p.tipo}
+                          </span>
+                          <span className="text-xs text-[#282829] font-medium">{formatShortDate(p.fecha)}</span>
+                          <span className="text-neutral-400">·</span>
+                          <span className="text-xs text-neutral-600 font-semibold">{p.metodo}</span>
+                          {p.registradoPor && (
+                            <span className="text-neutral-400 text-[10px] hidden sm:inline">
+                              por {p.registradoPor}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <span className="font-bold text-emerald-700 text-xs">+{formatCurrency(p.monto)}</span>
+                          {canEditStage && (
+                            <button
+                              type="button"
+                              onClick={() => setPagoToDelete(p)}
+                              className="p-1 rounded text-neutral-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition-colors"
+                              title="Eliminar este abono y recalcular saldo"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200 text-xs text-neutral-500 flex items-center justify-between">
-                  <span>No se han registrado abonos previos para este pedido.</span>
-                  <span className="font-mono-num font-bold text-rose-600">Saldo pendiente: {formatCurrency(saldo)}</span>
-                </div>
-              )}
-            </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200 text-xs text-neutral-500 flex items-center justify-between">
+                    <span>No se han registrado abonos previos para este pedido.</span>
+                    <span className="font-mono-num font-bold text-rose-600">Saldo pendiente: {formatCurrency(saldo)}</span>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Uploaded Design Files / Links / Images */}
             <div className="space-y-2">
@@ -849,12 +871,12 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
               </button>
               <button
                 type="button"
-                onClick={() => exportOrderPDF(order, { config: data.config, pagos: data.pagos })}
+                onClick={() => exportOrderPDF(order, { config: data.config, pagos: data.pagos, canViewPrices })}
                 className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
-                title="Descargar comprobante en documento PDF"
+                title={canViewPrices ? "Descargar comprobante en documento PDF" : "Descargar ficha técnica en PDF"}
               >
                 <FileDown className="w-3.5 h-3.5" />
-                <span>Descargar PDF</span>
+                <span>{canViewPrices ? 'Descargar PDF' : 'Ficha Técnica PDF'}</span>
               </button>
               <button
                 type="button"

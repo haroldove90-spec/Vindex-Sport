@@ -74,6 +74,7 @@ export const ProductosView: React.FC = () => {
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
 
   const isReadOnly = activeRole === 'cliente' || activeRole === 'diseno' || activeRole === 'produccion';
+  const canViewPrices = activeRole === 'admin' || activeRole === 'ventas';
 
   const [form, setForm] = useState<{
     nombre: string;
@@ -416,7 +417,7 @@ export const ProductosView: React.FC = () => {
                     <th className="py-3 px-4">Categoría</th>
                     <th className="py-3 px-4">Técnica</th>
                     <th className="py-3 px-4">Tipo</th>
-                    <th className="py-3 px-4 text-right">Precio Base</th>
+                    {canViewPrices && <th className="py-3 px-4 text-right">Precio Base</th>}
                     <th className="py-3 px-4">Mínimo</th>
                     <th className="py-3 px-4">Estado</th>
                     {!isReadOnly && <th className="py-3 pl-4 text-right">Acciones</th>}
@@ -461,9 +462,11 @@ export const ProductosView: React.FC = () => {
                         {p.tecnica}
                       </td>
                       <td className="py-3.5 px-4 text-xs text-neutral-600">{p.tipo}</td>
-                      <td className="py-3.5 px-4 text-right font-mono-num font-bold text-[#282829]">
-                        {formatCurrency(p.precio)}
-                      </td>
+                      {canViewPrices && (
+                        <td className="py-3.5 px-4 text-right font-mono-num font-bold text-[#282829]">
+                          {formatCurrency(p.precio)}
+                        </td>
+                      )}
                       <td className="py-3.5 px-4 text-xs text-neutral-600 tabular-nums">
                         {p.piezasDesde} {p.piezasDesde === 1 ? 'pza' : 'pzas'}
                       </td>
@@ -540,8 +543,13 @@ export const ProductosView: React.FC = () => {
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="font-mono-num text-sm font-bold text-[#282829]">
-                      {formatCurrency(p.precio)}
+                    {canViewPrices && (
+                      <div className="font-mono-num text-sm font-bold text-[#282829]">
+                        {formatCurrency(p.precio)}
+                      </div>
+                    )}
+                    <div className="text-xs font-semibold text-neutral-500 mt-0.5">
+                      {p.estado}
                     </div>
                     {!isReadOnly && (
                       <div className="flex items-center justify-end gap-1 mt-1">

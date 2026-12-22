@@ -62,6 +62,7 @@ export const PedidosView: React.FC = () => {
   );
 
   const isClient = activeRole === 'cliente';
+  const canViewPrices = activeRole === 'admin' || activeRole === 'ventas';
   const canCreate = activeRole === 'admin' || activeRole === 'ventas' || isClient;
 
   // Real orders only (quotations stay strictly in Cotizaciones view)
@@ -490,12 +491,25 @@ export const PedidosView: React.FC = () => {
                         </div>
                       </div>
                       <div className="text-right shrink-0">
-                        <div className="font-mono-num text-sm font-bold text-[#282829]">
-                          {formatCurrency(ord.total)}
-                        </div>
-                        <div className="text-[11px] text-neutral-500 tabular-nums">
-                          Saldo {formatCurrency(Math.max(0, ord.total - ord.pagado))}
-                        </div>
+                        {canViewPrices ? (
+                          <>
+                            <div className="font-mono-num text-sm font-bold text-[#282829]">
+                              {formatCurrency(ord.total)}
+                            </div>
+                            <div className="text-[11px] text-neutral-500 tabular-nums">
+                              Saldo {formatCurrency(Math.max(0, ord.total - ord.pagado))}
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="text-xs font-bold text-[#282829]">
+                              {ord.tecnica}
+                            </div>
+                            <div className="text-[11px] text-neutral-500">
+                              {ord.tallasResumen || 'Tallas estándar'}
+                            </div>
+                          </>
+                        )}
                       </div>
                     </button>
                   ))}

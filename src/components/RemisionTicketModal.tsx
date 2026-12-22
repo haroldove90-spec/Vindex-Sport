@@ -10,6 +10,7 @@ import {
   formatShortDate,
 } from '../utils/formatters';
 import { exportOrderPDF } from '../utils/pdfGenerator';
+import { printTicketElement } from '../utils/printTicket';
 import { shareOrderViaWhatsApp } from '../utils/whatsapp';
 
 interface RemisionTicketModalProps {
@@ -25,8 +26,10 @@ export const RemisionTicketModal: React.FC<RemisionTicketModalProps> = ({
   pagos = [],
   onClose,
 }) => {
-  const { data } = useVindexStore();
+  const { data, activeRole } = useVindexStore();
   if (!order) return null;
+
+  const canViewPrices = activeRole === 'admin' || activeRole === 'ventas';
 
   const cliente = data.clientes.find(
     (c) => c.id === order.clienteId || c.nombre.toLowerCase() === order.clienteNombre.toLowerCase()
@@ -38,12 +41,14 @@ export const RemisionTicketModal: React.FC<RemisionTicketModalProps> = ({
     .sort((a, b) => a.fecha.localeCompare(b.fecha));
 
   const handlePrint = () => {
-    window.print();
+    printTicketElement('vindex-ticket-printable', () => {
+      exportOrderPDF(order, { config, pagos, canViewPrices });
+    });
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 print:bg-white print:p-0 overflow-y-auto"
+      className="vindex-print-ticket-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 print:bg-white print:p-0 overflow-y-auto"
       onClick={onClose}
     >
       <div
@@ -55,7 +60,7 @@ export const RemisionTicketModal: React.FC<RemisionTicketModalProps> = ({
           <div className="flex items-center gap-2">
             <Printer className="w-4 h-4 text-[#282829]" />
             <h3 className="font-display text-sm font-bold text-[#282829]">
-              Comprobante de Remisión · {order.folio}
+              {canViewPrices ? `Comprobante de Remisión · ${order.folio}` : `Ficha Técnica de Producción · ${order.folio}`}
             </h3>
           </div>
           <button
@@ -69,7 +74,7 @@ export const RemisionTicketModal: React.FC<RemisionTicketModalProps> = ({
         </div>
 
         {/* Printable Ticket Area */}
-        <div className="p-6 space-y-4 text-xs text-[#282829]">
+        <div id="vindex-ticket-printable" className="p-6 space-y-4 text-xs text-[#282829]">
           {/* Brand & Workshop Info */}
           <div className="text-center space-y-1.5 pb-4 border-b border-dashed border-neutral-300">
             {config.mostrarLogoEnTicket && (
@@ -109,7 +114,7 @@ export const RemisionTicketModal: React.FC<RemisionTicketModalProps> = ({
           <div className="bg-[#282829] text-white p-3 rounded-xl flex items-center justify-between">
             <div>
               <span className="text-[10px] uppercase font-semibold tracking-wider text-neutral-300 block">
-                Remisión
+                {canViewPrices ? 'Remisión' : 'Ficha Técnica'}
               </span>
               <span className="font-mono-num font-bold text-xl">{order.folio}</span>
             </div>
@@ -174,55 +179,82 @@ export const RemisionTicketModal: React.FC<RemisionTicketModalProps> = ({
             )}
           </div>
 
-          {/* Payments & Financial Breakdown */}
-          <div className="space-y-1.5 pt-1 text-[11px]">
-            <div className="flex justify-between text-neutral-600">
-              <span>Total del pedido ({order.cantidad} pzas):</span>
-              <span className="font-mono-num font-semibold text-[#282829]">
-                {formatCurrency(order.total)}
-              </span>
-            </div>
-
-            {orderPagos.length > 0 && (
-              <div className="py-1 border-t border-dotted border-neutral-200 space-y-1">
-                <span className="text-[10px] uppercase font-semibold text-neutral-400 block">
-                  Abonos y pagos registrados:
+          {/* Payments & Financial Breakdown (Visible only for admin and ventas) */}
+          {canViewPrices ? (
+            <div className="space-y-1.5 pt-1 text-[11px]">
+              <div className="flex justify-between text-neutral-600">
+                <span>Total del pedido ({order.cantidad} pzas):</span>
+                <span className="font-mono-num font-semibold text-[#282829]">
+                  {formatCurrency(order.total)}
                 </span>
-                {orderPagos.map((p) => (
-                  <div key={p.id} className="flex justify-between text-neutral-500 pl-1 text-[10px]">
-                    <span>
-                      {formatShortDate(p.fecha)} · {p.tipo} ({p.metodo})
-                    </span>
-                    <span className="font-mono-num font-semibold text-emerald-700">
-                      +{formatCurrency(p.monto)}
-                    </span>
-                  </div>
-                ))}
               </div>
-            )}
 
-            <div className="flex justify-between text-neutral-600 pt-1 border-t border-neutral-200">
-              <span>Total pagado a la fecha:</span>
-              <span className="font-mono-num font-semibold text-emerald-700">
-                {formatCurrency(order.pagado)}
-              </span>
-            </div>
+              {orderPagos.length > 0 && (
+                <div className="py-1 border-t border-dotted border-neutral-200 space-y-1">
+                  <span className="text-[10px] uppercase font-semibold text-neutral-400 block">
+                    Abonos y pagos registrados:
+                  </span>
+                  {orderPagos.map((p) => (
+                    <div key={p.id} className="flex justify-between text-neutral-500 pl-1 text-[10px]">
+                      <span>
+                        {formatShortDate(p.fecha)} · {p.tipo} ({p.metodo})
+                      </span>
+                      <span className="font-mono-num font-semibold text-emerald-700">
+                        +{formatCurrency(p.monto)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
 
-            <div
-              className={`flex justify-between items-baseline p-2.5 rounded-xl border ${
-                saldo > 0
-                  ? 'bg-red-50 border-red-200 text-red-950'
-                  : 'bg-emerald-50 border-emerald-200 text-emerald-950'
-              }`}
-            >
-              <div className="font-bold text-xs uppercase">
-                {saldo > 0 ? 'Saldo pendiente al recoger' : 'Estado de cuenta'}
+              <div className="flex justify-between text-neutral-600 pt-1 border-t border-neutral-200">
+                <span>Total pagado a la fecha:</span>
+                <span className="font-mono-num font-semibold text-emerald-700">
+                  {formatCurrency(order.pagado)}
+                </span>
               </div>
-              <div className="font-mono-num text-base font-bold">
-                {saldo > 0 ? formatCurrency(saldo) : 'LIQUIDADO'}
+
+              <div
+                className={`flex justify-between items-baseline p-2.5 rounded-xl border ${
+                  saldo > 0
+                    ? 'bg-red-50 border-red-200 text-red-950'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                }`}
+              >
+                <div className="font-bold text-xs uppercase">
+                  {saldo > 0 ? 'Saldo pendiente al recoger' : 'Estado de cuenta'}
+                </div>
+                <div className="font-mono-num text-base font-bold">
+                  {saldo > 0 ? formatCurrency(saldo) : 'LIQUIDADO'}
+                </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="space-y-1.5 pt-1 text-[11px] bg-neutral-50 p-3 rounded-xl border border-neutral-200">
+              <div className="flex justify-between text-neutral-600">
+                <span>Total prendas a confeccionar:</span>
+                <span className="font-mono-num font-bold text-[#282829]">
+                  {order.cantidad} pzas
+                </span>
+              </div>
+              <div className="flex justify-between text-neutral-600">
+                <span>Técnica de producción:</span>
+                <span className="font-bold text-[#282829]">
+                  {order.tecnica}
+                </span>
+              </div>
+              <div className="flex justify-between text-neutral-600">
+                <span>Estado del pedido:</span>
+                <span className="font-bold text-[#282829]">
+                  {order.etapa}
+                </span>
+              </div>
+              <div className="flex justify-between items-baseline p-2 rounded-lg bg-white border border-neutral-200 mt-1">
+                <span className="font-bold text-[10px] uppercase text-neutral-500">CONTROL DE PRODUCCIÓN</span>
+                <span className="font-bold text-xs text-neutral-800">TALLER & DISEÑO</span>
+              </div>
+            </div>
+          )}
 
           {/* Footer Terms */}
           <div className="text-center pt-2 border-t border-dashed border-neutral-300 space-y-1 text-[10px] text-neutral-500">
@@ -252,9 +284,9 @@ export const RemisionTicketModal: React.FC<RemisionTicketModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => exportOrderPDF(order, { config, pagos })}
+              onClick={() => exportOrderPDF(order, { config, pagos, canViewPrices })}
               className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
-              title="Descargar comprobante en documento PDF"
+              title={canViewPrices ? "Descargar comprobante en documento PDF" : "Descargar ficha técnica en documento PDF"}
             >
               <FileDown className="w-4 h-4" />
               <span>Descargar PDF</span>

@@ -42,21 +42,41 @@
 }
 
 @media print {
+  html, body {
+    background: #ffffff !important;
+    color: #282829 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
   body * {
     visibility: hidden;
   }
+
+  .vindex-print-ticket-backdrop {
+    position: static !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+    display: block !important;
+    overflow: visible !important;
+    visibility: visible !important;
+  }
+
   .vindex-print-ticket,
   .vindex-print-ticket * {
-    visibility: visible;
+    visibility: visible !important;
   }
+
   .vindex-print-ticket {
-    position: fixed;
-    left: 0;
-    top: 0;
-    width: 100%;
-    max-width: 340px;
-    margin: 0 auto;
-    right: 0;
+    position: static !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    margin: 0 auto !important;
+    width: 100% !important;
+    max-width: 380px !important;
+    page-break-inside: avoid !important;
   }
 }
 

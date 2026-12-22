@@ -57,7 +57,8 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
   showInternalControls = true,
   hideExport = false,
 }) => {
-  const { data, deletePedidos } = useVindexStore();
+  const { data, deletePedidos, activeRole } = useVindexStore();
+  const canViewPrices = activeRole === 'admin' || activeRole === 'ventas';
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [hideDelivered, setHideDelivered] = useState(false);
@@ -125,40 +126,45 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
   const saldoGeneral = filtered.reduce((s, o) => s + Math.max(0, o.total - o.pagado), 0);
 
   const handleExport = () => {
+    const headers = [
+      'Remisión',
+      'Día Entrega',
+      'Fecha Entrega',
+      'Hora Entrega',
+      'Fecha Registro',
+      'Cliente',
+      'Trabajo',
+      'Producto',
+      'Técnica',
+      'Piezas',
+      'Etapa',
+    ];
+    if (canViewPrices) {
+      headers.push('Total', 'Pagado', 'Saldo');
+    }
+
     downloadCSV(
       'vindex-relacion-pedidos.csv',
-      [
-        'Remisión',
-        'Día Entrega',
-        'Fecha Entrega',
-        'Hora Entrega',
-        'Fecha Registro',
-        'Cliente',
-        'Trabajo',
-        'Producto',
-        'Técnica',
-        'Piezas',
-        'Etapa',
-        'Total',
-        'Pagado',
-        'Saldo',
-      ],
-      filtered.map((o) => [
-        o.folio,
-        getWeekdayLabel(o.fechaEntrega),
-        o.fechaEntrega,
-        o.horaEntrega,
-        o.fechaInicio,
-        o.clienteNombre,
-        o.tituloTrabajo,
-        o.productoNombre,
-        o.tecnica,
-        o.cantidad,
-        o.etapa,
-        o.total,
-        o.pagado,
-        Math.max(0, o.total - o.pagado),
-      ])
+      headers,
+      filtered.map((o) => {
+        const row: (string | number)[] = [
+          o.folio,
+          getWeekdayLabel(o.fechaEntrega),
+          o.fechaEntrega,
+          o.horaEntrega,
+          o.fechaInicio,
+          o.clienteNombre,
+          o.tituloTrabajo,
+          o.productoNombre,
+          o.tecnica,
+          o.cantidad,
+          o.etapa,
+        ];
+        if (canViewPrices) {
+          row.push(o.total, o.pagado, Math.max(0, o.total - o.pagado));
+        }
+        return row;
+      })
     );
   };
 
@@ -229,17 +235,21 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
             {ord.etapa}
           </span>
         </td>
-        <td className="py-3 px-3 text-right font-mono-num text-sm font-semibold text-[#282829] whitespace-nowrap">
-          {formatCurrency(ord.total)}
-        </td>
-        <td className="py-3 px-3 text-right font-mono-num text-xs text-emerald-700 font-medium whitespace-nowrap">
-          {formatCurrency(ord.pagado)}
-        </td>
-        <td className="py-3 px-3 text-right font-mono-num text-xs font-bold whitespace-nowrap">
-          <span className={saldo > 0 ? 'text-red-600' : 'text-emerald-700'}>
-            {saldo > 0 ? formatCurrency(saldo) : 'Liquidado'}
-          </span>
-        </td>
+        {canViewPrices && (
+          <>
+            <td className="py-3 px-3 text-right font-mono-num text-sm font-semibold text-[#282829] whitespace-nowrap">
+              {formatCurrency(ord.total)}
+            </td>
+            <td className="py-3 px-3 text-right font-mono-num text-xs text-emerald-700 font-medium whitespace-nowrap">
+              {formatCurrency(ord.pagado)}
+            </td>
+            <td className="py-3 px-3 text-right font-mono-num text-xs font-bold whitespace-nowrap">
+              <span className={saldo > 0 ? 'text-red-600' : 'text-emerald-700'}>
+                {saldo > 0 ? formatCurrency(saldo) : 'Liquidado'}
+              </span>
+            </td>
+          </>
+        )}
         <td
           className="py-3 pl-2 pr-3 text-right whitespace-nowrap w-9"
           onClick={(e) => e.stopPropagation()}
@@ -322,19 +332,32 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
             </span>
           </div>
           <div className="text-right shrink-0 flex flex-col items-end gap-1">
-            <div className="font-mono-num text-sm font-bold text-[#282829]">
-              {formatCurrency(ord.total)}
-            </div>
-            <div className="text-[11px] text-emerald-700 font-mono-num">
-              Pagado {formatCurrency(ord.pagado)}
-            </div>
-            <div
-              className={`text-[11px] font-mono-num font-semibold ${
-                saldo > 0 ? 'text-red-600' : 'text-emerald-700'
-              }`}
-            >
-              {saldo > 0 ? `Saldo ${formatCurrency(saldo)}` : 'Liquidado'}
-            </div>
+            {canViewPrices ? (
+              <>
+                <div className="font-mono-num text-sm font-bold text-[#282829]">
+                  {formatCurrency(ord.total)}
+                </div>
+                <div className="text-[11px] text-emerald-700 font-mono-num">
+                  Pagado {formatCurrency(ord.pagado)}
+                </div>
+                <div
+                  className={`text-[11px] font-mono-num font-semibold ${
+                    saldo > 0 ? 'text-red-600' : 'text-emerald-700'
+                  }`}
+                >
+                  {saldo > 0 ? `Saldo ${formatCurrency(saldo)}` : 'Liquidado'}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-xs font-bold text-[#282829]">
+                  {ord.cantidad} pzas
+                </div>
+                <div className="text-[11px] text-neutral-500">
+                  {ord.tecnica}
+                </div>
+              </>
+            )}
             <button
               type="button"
               onClick={(e) => {
@@ -482,18 +505,37 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
               {filtered.length}
             </div>
           </div>
-          <div className="px-3 py-2 rounded-xl bg-[#F6F7F9]">
-            <div className="text-[11px] font-medium text-neutral-500">Total relación</div>
-            <div className="font-mono-num text-sm sm:text-base font-bold text-[#282829]">
-              {formatCurrency(totalGeneral)}
-            </div>
-          </div>
-          <div className="px-3 py-2 rounded-xl bg-[#F6F7F9]">
-            <div className="text-[11px] font-medium text-neutral-500">Por cobrar</div>
-            <div className="font-mono-num text-sm sm:text-base font-bold text-red-600">
-              {formatCurrency(saldoGeneral)}
-            </div>
-          </div>
+          {canViewPrices ? (
+            <>
+              <div className="px-3 py-2 rounded-xl bg-[#F6F7F9]">
+                <div className="text-[11px] font-medium text-neutral-500">Total relación</div>
+                <div className="font-mono-num text-sm sm:text-base font-bold text-[#282829]">
+                  {formatCurrency(totalGeneral)}
+                </div>
+              </div>
+              <div className="px-3 py-2 rounded-xl bg-[#F6F7F9]">
+                <div className="text-[11px] font-medium text-neutral-500">Por cobrar</div>
+                <div className="font-mono-num text-sm sm:text-base font-bold text-red-600">
+                  {formatCurrency(saldoGeneral)}
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="px-3 py-2 rounded-xl bg-[#F6F7F9]">
+                <div className="text-[11px] font-medium text-neutral-500">Prendas totales</div>
+                <div className="font-mono-num text-sm sm:text-base font-bold text-[#282829]">
+                  {filtered.reduce((sum, p) => sum + (p.cantidad || 0), 0)} pzas
+                </div>
+              </div>
+              <div className="px-3 py-2 rounded-xl bg-[#F6F7F9]">
+                <div className="text-[11px] font-medium text-neutral-500">En producción</div>
+                <div className="font-mono-num text-sm sm:text-base font-bold text-neutral-700">
+                  {filtered.filter((p) => p.etapa !== 'Entregado').length} pedidos
+                </div>
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -527,9 +569,13 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
                   <th className="py-2.5 px-3">Día / Fecha</th>
                   <th className="py-2.5 px-3">Trabajo / Cliente</th>
                   <th className="py-2.5 px-3">Etapa</th>
-                  <th className="py-2.5 px-3 text-right">Total</th>
-                  <th className="py-2.5 px-3 text-right">Pagado</th>
-                  <th className="py-2.5 px-3 text-right">Saldo</th>
+                  {canViewPrices && (
+                    <>
+                      <th className="py-2.5 px-3 text-right">Total</th>
+                      <th className="py-2.5 px-3 text-right">Pagado</th>
+                      <th className="py-2.5 px-3 text-right">Saldo</th>
+                    </>
+                  )}
                   <th className="py-2.5 pl-2 pr-3 text-right w-9" />
                 </tr>
               </thead>
@@ -589,16 +635,22 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
                     {group.piezasDia} pzas
                   </span>
                 </div>
-                <div className="flex items-center gap-3 text-xs font-mono-num">
-                  <span className="text-neutral-700 font-semibold">
-                    Total {formatCurrency(group.totalDia)}
-                  </span>
-                  {group.saldoDia > 0 && (
-                    <span className="text-red-600 font-semibold">
-                      Saldo {formatCurrency(group.saldoDia)}
+                {canViewPrices ? (
+                  <div className="flex items-center gap-3 text-xs font-mono-num">
+                    <span className="text-neutral-700 font-semibold">
+                      Total {formatCurrency(group.totalDia)}
                     </span>
-                  )}
-                </div>
+                    {group.saldoDia > 0 && (
+                      <span className="text-red-600 font-semibold">
+                        Saldo {formatCurrency(group.saldoDia)}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-3 text-xs font-medium text-neutral-600">
+                    <span>{group.piezasDia} pzas en producción</span>
+                  </div>
+                )}
               </div>
 
               <div className="hidden md:block overflow-x-auto px-4">
@@ -610,9 +662,13 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
                       <th className="py-2 px-3">Día / Fecha</th>
                       <th className="py-2 px-3">Trabajo / Cliente</th>
                       <th className="py-2 px-3">Etapa</th>
-                      <th className="py-2 px-3 text-right">Total</th>
-                      <th className="py-2 px-3 text-right">Pagado</th>
-                      <th className="py-2 px-3 text-right">Saldo</th>
+                      {canViewPrices && (
+                        <>
+                          <th className="py-2 px-3 text-right">Total</th>
+                          <th className="py-2 px-3 text-right">Pagado</th>
+                          <th className="py-2 px-3 text-right">Saldo</th>
+                        </>
+                      )}
                       <th className="py-2 pl-2 pr-3 text-right w-9" />
                     </tr>
                   </thead>

@@ -3,6 +3,7 @@ import { Printer, X } from 'lucide-react';
 import { VINDEX_LOGO_FALLBACK, VINDEX_LOGO_URL } from '../data/seedData';
 import type { BusinessConfig, VentaPos } from '../types/vindex';
 import { formatCurrency, formatShortDate } from '../utils/formatters';
+import { printTicketElement } from '../utils/printTicket';
 
 interface TicketModalProps {
   venta: VentaPos | null;
@@ -15,7 +16,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({ venta, config, onClose
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 print:bg-white print:p-0"
+      className="vindex-print-ticket-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 print:bg-white print:p-0"
       onClick={onClose}
     >
       <div
@@ -35,7 +36,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({ venta, config, onClose
           </button>
         </div>
 
-        <div className="p-6 space-y-4 text-xs text-[#282829]">
+        <div id="vindex-pos-ticket-printable" className="p-6 space-y-4 text-xs text-[#282829]">
           <div className="text-center space-y-1.5 pb-3 border-b border-dashed border-neutral-300">
             {config.mostrarLogoEnTicket && (
               <img
@@ -137,7 +138,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({ venta, config, onClose
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => printTicketElement('vindex-pos-ticket-printable')}
             className="min-h-[40px] px-4 py-2 rounded-xl bg-[#282829] text-white text-sm font-semibold hover:bg-black inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Printer className="w-4 h-4" />
