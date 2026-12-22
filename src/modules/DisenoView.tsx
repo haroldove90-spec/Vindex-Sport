@@ -367,6 +367,14 @@ export const DisenoView: React.FC = () => {
                             <ExternalLink className="w-3 h-3 text-neutral-400 shrink-0" />
                             <span className="truncate max-w-[200px]">{label}</span>
                           </a>
+                        ) : file.startsWith('data:image/') ? (
+                          <span
+                            key={idx}
+                            className="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50/70 text-xs font-semibold text-rose-700 inline-flex items-center gap-1.5"
+                          >
+                            <img src={file} alt="Muestra" className="w-4 h-4 rounded object-cover border border-rose-300" />
+                            <span>Muestra #{idx + 1}</span>
+                          </span>
                         ) : (
                           <span
                             key={idx}
@@ -533,6 +541,8 @@ export const DisenoView: React.FC = () => {
                           <div className="min-w-0 flex items-center gap-2">
                             {isLink ? (
                               <ExternalLink className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                            ) : file.startsWith('data:image/') ? (
+                              <img src={file} alt="Muestra" className="w-6 h-6 object-cover rounded border border-neutral-200 shrink-0" />
                             ) : (
                               <FileText className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
                             )}
@@ -545,6 +555,10 @@ export const DisenoView: React.FC = () => {
                               >
                                 {label}
                               </a>
+                            ) : file.startsWith('data:image/') ? (
+                              <span className="font-semibold text-rose-600 truncate max-w-[240px]">
+                                Muestra de diseño #{idx + 1} (Imagen adjunta)
+                              </span>
                             ) : (
                               <span className="font-medium text-[#282829] truncate max-w-[240px]">
                                 {file}

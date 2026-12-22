@@ -4,6 +4,8 @@ import {
   BarChart3,
   CheckCircle2,
   ExternalLink,
+  Eye,
+  Image as ImageIcon,
   Layers,
   Printer,
   Trash2,
@@ -47,6 +49,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
   const [cobroMetodo, setCobroMetodo] = useState<Pago['metodo']>('Efectivo');
   const [cobroEntregar, setCobroEntregar] = useState<boolean>(true);
   const [showMetricas, setShowMetricas] = useState(false);
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
 
   if (!order) return null;
 
@@ -335,25 +338,56 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
               </div>
             )}
 
-            {/* Uploaded Design Files / Links */}
+            {/* Uploaded Design Files / Links / Images */}
             {(order.disenoArchivos || []).length > 0 && (
               <div>
-                <div className="text-xs font-semibold text-neutral-500 mb-1.5">
-                  Archivos y enlaces de arte
+                <div className="text-xs font-semibold text-neutral-500 mb-2 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <ImageIcon className="w-3.5 h-3.5 text-rose-500" />
+                    <span>Archivos y muestras de diseño ({order.disenoArchivos.length})</span>
+                  </span>
                 </div>
-                <div className="flex flex-wrap gap-2">
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   {order.disenoArchivos.map((file, idx) => {
-                    const isLink = file.startsWith('http://') || file.startsWith('https://');
+                    const isDataImage = file.startsWith('data:image/');
+                    const isHttp = file.startsWith('http://') || file.startsWith('https://');
+                    const isImageExtension = /\.(png|jpe?g|webp|svg|gif)($|\?)/i.test(file);
+
+                    if (isDataImage || (isHttp && isImageExtension)) {
+                      return (
+                        <div
+                          key={idx}
+                          onClick={() => setPreviewImage(file)}
+                          className="group relative rounded-2xl border border-neutral-200 bg-white p-1.5 overflow-hidden shadow-2xs hover:shadow-md transition-all cursor-pointer flex flex-col gap-1"
+                        >
+                          <div className="relative w-full h-24 rounded-xl bg-neutral-100 overflow-hidden flex items-center justify-center">
+                            <img
+                              src={file}
+                              alt={`Muestra ${idx + 1}`}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                            />
+                            <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
+                              <Eye className="w-5 h-5 drop-shadow" />
+                            </div>
+                          </div>
+                          <div className="px-1 py-0.5 text-[10px] font-semibold text-neutral-600 truncate">
+                            Muestra de arte {idx + 1}
+                          </div>
+                        </div>
+                      );
+                    }
+
                     return (
                       <a
                         key={idx}
-                        href={isLink ? file : '#'}
-                        target={isLink ? '_blank' : undefined}
-                        rel={isLink ? 'noopener noreferrer' : undefined}
-                        className="px-3 py-1.5 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-50 text-xs font-medium text-[#282829] inline-flex items-center gap-1.5 max-w-xs truncate"
+                        href={isHttp ? file : '#'}
+                        target={isHttp ? '_blank' : undefined}
+                        rel={isHttp ? 'noopener noreferrer' : undefined}
+                        className="p-2.5 rounded-2xl border border-neutral-200 bg-[#F8F9FA] hover:bg-white hover:border-neutral-300 text-xs font-medium text-[#282829] flex items-center gap-2 transition-all truncate"
                         title={file}
                       >
-                        <ExternalLink className="w-3 h-3 text-neutral-400 shrink-0" />
+                        <ExternalLink className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                         <span className="truncate">{file}</span>
                       </a>
                     );
@@ -457,6 +491,30 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
         }}
         onClose={() => setConfirmDelete(false)}
       />
+
+      {/* Lightbox Modal */}
+      {previewImage && (
+        <div
+          className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-4 backdrop-blur-xs"
+          onClick={() => setPreviewImage(null)}
+        >
+          <div className="relative max-w-3xl max-h-[90vh] bg-neutral-900 rounded-3xl overflow-hidden shadow-2xl p-2 flex flex-col items-center">
+            <button
+              type="button"
+              onClick={() => setPreviewImage(null)}
+              className="absolute top-4 right-4 p-2 rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors z-10 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <img
+              src={previewImage}
+              alt="Muestra de diseño"
+              className="max-h-[82vh] w-auto object-contain rounded-2xl"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>
+        </div>
+      )}
     </>
   );
 };

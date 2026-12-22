@@ -138,8 +138,12 @@ create table if not exists public.pedidos (
   anotaciones jsonb not null default '[]'::jsonb,
   is_cotizacion boolean not null default false,
   is_sample boolean not null default false,
-  updated_at timestamptz not null default now()
 );
+
+-- Migración segura si la tabla ya existía
+alter table public.pedidos add column if not exists diseno_archivos jsonb not null default '[]'::jsonb;
+alter table public.pedidos add column if not exists disenos_subidos integer not null default 0;
+alter table public.pedidos add column if not exists is_cotizacion boolean not null default false;
 
 create index if not exists idx_pedidos_etapa on public.pedidos (etapa);
 create index if not exists idx_pedidos_cliente_id on public.pedidos (cliente_id);

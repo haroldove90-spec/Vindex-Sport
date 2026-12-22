@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -6,9 +6,13 @@ import {
   Calendar,
   Check,
   Clock,
+  Eye,
   FileText,
+  Image as ImageIcon,
   Scissors,
   Search,
+  Trash2,
+  UploadCloud,
   X,
 } from 'lucide-react';
 import { useVindexStore } from '../context/VindexStoreContext';
@@ -18,6 +22,14 @@ import {
   getLocalDateOffsetIso,
   getLocalTodayIso,
 } from '../utils/formatters';
+
+export interface UploadedFileItem {
+  id: string;
+  name: string;
+  dataUrl: string;
+  size: string;
+  type: string;
+}
 
 interface NuevoPedidoModalProps {
   open: boolean;
@@ -43,6 +55,12 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
   const [productSource, setProductSource] = useState<'catalogo' | 'especial'>('catalogo');
   const [clienteSearch, setClienteSearch] = useState('');
   const [showClienteResults, setShowClienteResults] = useState(false);
+
+  // File drag-and-drop / upload state
+  const [uploadedImages, setUploadedImages] = useState<UploadedFileItem[]>([]);
+  const [isDragging, setIsDragging] = useState(false);
+  const [previewModalImage, setPreviewModalImage] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [form, setForm] = useState<{
     clienteId: string;
@@ -111,9 +129,78 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
     );
   }, [data.productos, form.categoria]);
 
+  // Handle image files from drag-drop or file input
+  const handleImageFiles = (files: FileList | File[] | null) => {
+    if (!files || files.length === 0) return;
+    const fileArray = Array.from(files);
+
+    fileArray.forEach((file) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const result = e.target?.result as string;
+        if (result) {
+          const sizeFormatted =
+            file.size > 1024 * 1024
+              ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
+              : `${Math.round(file.size / 1024)} KB`;
+
+          setUploadedImages((prev) => [
+            ...prev,
+            {
+              id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              name: file.name,
+              dataUrl: result,
+              size: sizeFormatted,
+              type: file.type || 'image/png',
+            },
+          ]);
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      handleImageFiles(e.dataTransfer.files);
+    }
+  };
+
+  const removeImage = (id: string) => {
+    setUploadedImages((prev) => prev.filter((img) => img.id !== id));
+  };
+
+  // Clipboard paste listener (e.g., Ctrl+V screenshot from WhatsApp or clipping tool)
+  useEffect(() => {
+    if (!open) return;
+    const handlePaste = (e: ClipboardEvent) => {
+      if (e.clipboardData?.files && e.clipboardData.files.length > 0) {
+        handleImageFiles(e.clipboardData.files);
+      }
+    };
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     setStep(1);
+    setUploadedImages([]);
 
     const initialCliente = isClient
       ? data.clientes.find((c) => c.id === activeClientId)
@@ -164,6 +251,7 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
     const tecnica = prod?.tecnica || 'Sublimación';
     const finalTotal = totalCalculado;
     const finalAnticipo = isCotizacion ? 0 : form.anticipo;
+    const fileUrls = uploadedImages.map((img) => img.dataUrl);
 
     const created = addPedido(
       {
@@ -182,9 +270,9 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
         etapa: form.etapaInicial,
         total: finalTotal,
         pagado: finalAnticipo,
-        disenosSubidos: 0,
-        disenosRequeridos: 2,
-        disenoArchivos: [],
+        disenosSubidos: fileUrls.length,
+        disenosRequeridos: Math.max(2, fileUrls.length),
+        disenoArchivos: fileUrls,
         sublimacionEstado: 'Por imprimir',
         rolloPapel: '',
         temperatura: '',
@@ -590,6 +678,119 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* SECCIÓN: MUESTRAS / ARCHIVOS DE DISEÑO O LOGOS (Arrastrar y Soltar) */}
+              <div className="space-y-3 pt-1">
+                <div className="flex items-center justify-between">
+                  <div className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider flex items-center gap-2">
+                    <ImageIcon className="w-3.5 h-3.5 text-rose-500" />
+                    <span>MUESTRAS / ARCHIVOS DE DISEÑO O LOGOS</span>
+                  </div>
+                  {uploadedImages.length > 0 && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-600 text-[10px] font-bold border border-rose-200">
+                      {uploadedImages.length} {uploadedImages.length === 1 ? 'archivo cargado' : 'archivos cargados'}
+                    </span>
+                  )}
+                </div>
+
+                {/* Dropzone Container */}
+                <div
+                  onDragOver={handleDragOver}
+                  onDragLeave={handleDragLeave}
+                  onDrop={handleDrop}
+                  onClick={() => fileInputRef.current?.click()}
+                  className={`group relative p-5 rounded-3xl border-2 border-dashed transition-all cursor-pointer text-center flex flex-col items-center justify-center gap-2.5 ${
+                    isDragging
+                      ? 'border-rose-500 bg-rose-50/90 scale-[1.01] shadow-md'
+                      : 'border-neutral-200 hover:border-rose-300 bg-[#F8F9FA]/70 hover:bg-rose-50/20'
+                  }`}
+                >
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept="image/*,.pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      handleImageFiles(e.target.files);
+                      if (e.target) e.target.value = '';
+                    }}
+                  />
+
+                  <div className="w-12 h-12 rounded-2xl bg-white border border-neutral-200/80 shadow-xs text-rose-600 flex items-center justify-center group-hover:scale-105 transition-transform">
+                    <UploadCloud className="w-6 h-6" />
+                  </div>
+
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-bold text-neutral-800">
+                      Arrastra tus imágenes aquí o <span className="text-rose-600 underline">haz clic para examinar</span>
+                    </p>
+                    <p className="text-[11px] text-neutral-400 font-medium">
+                      PNG, JPG, WEBP, SVG o PDF · También puedes pegar una captura directamente con <kbd className="px-1 py-0.5 bg-neutral-100 border border-neutral-200 rounded text-[10px] text-neutral-600">Ctrl + V</kbd>
+                    </p>
+                  </div>
+                </div>
+
+                {/* Previews Grid */}
+                {uploadedImages.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
+                    {uploadedImages.map((img) => (
+                      <div
+                        key={img.id}
+                        className="group relative rounded-2xl border border-neutral-200 bg-white p-2 shadow-2xs overflow-hidden flex flex-col gap-1.5 hover:shadow-sm transition-all"
+                      >
+                        <div className="relative w-full h-24 rounded-xl bg-neutral-100 overflow-hidden flex items-center justify-center">
+                          {img.type.startsWith('image/') || img.dataUrl.startsWith('data:image') ? (
+                            <img
+                              src={img.dataUrl}
+                              alt={img.name}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex flex-col items-center gap-1 text-neutral-400">
+                              <FileText className="w-8 h-8 text-rose-500" />
+                              <span className="text-[9px] font-bold uppercase">PDF / DOC</span>
+                            </div>
+                          )}
+
+                          {/* Quick preview overlay */}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPreviewModalImage(img.dataUrl);
+                            }}
+                            className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity cursor-pointer"
+                            title="Ver tamaño completo"
+                          >
+                            <Eye className="w-5 h-5 drop-shadow" />
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-1 px-1">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[11px] font-bold text-neutral-700 truncate" title={img.name}>
+                              {img.name}
+                            </p>
+                            <p className="text-[10px] text-neutral-400">{img.size}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeImage(img.id);
+                            }}
+                            className="p-1 rounded-lg text-neutral-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition-colors"
+                            title="Eliminar archivo"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </>
           ) : (
             /* STEP 2: ANTICIPO */
@@ -721,6 +922,30 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Lightbox / Preview Modal */}
+      {previewModalImage && (
+        <div
+          className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-4 backdrop-blur-xs"
+          onClick={() => setPreviewModalImage(null)}
+        >
+          <div className="relative max-w-3xl max-h-[90vh] bg-neutral-900 rounded-3xl overflow-hidden shadow-2xl p-2 flex flex-col items-center">
+            <button
+              type="button"
+              onClick={() => setPreviewModalImage(null)}
+              className="absolute top-4 right-4 p-2 rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors z-10 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <img
+              src={previewModalImage}
+              alt="Muestra de diseño"
+              className="max-h-[82vh] w-auto object-contain rounded-2xl"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

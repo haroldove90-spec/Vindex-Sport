@@ -280,9 +280,16 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
             className="w-4 h-4 accent-[#282829] rounded cursor-pointer mt-1 shrink-0"
           />
         )}
-        <button
-          type="button"
+        <div
+          role="button"
+          tabIndex={0}
           onClick={() => onSelectOrder(ord)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onSelectOrder(ord);
+            }
+          }}
           className="flex-1 min-w-0 text-left flex items-start justify-between gap-3 cursor-pointer"
         >
           <div className="min-w-0 space-y-1">
@@ -340,7 +347,7 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
               <span>Remisión</span>
             </button>
           </div>
-        </button>
+        </div>
       </div>
     );
   };

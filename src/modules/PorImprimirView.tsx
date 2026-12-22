@@ -257,6 +257,14 @@ export const PorImprimirView: React.FC = () => {
                             >
                               <span>{label}</span>
                             </a>
+                          ) : file.startsWith('data:image/') ? (
+                            <span
+                              key={idx}
+                              className="px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 font-semibold text-[11px] inline-flex items-center gap-1"
+                            >
+                              <img src={file} alt="Arte" className="w-3.5 h-3.5 rounded object-cover" />
+                              <span>Muestra #{idx + 1}</span>
+                            </span>
                           ) : (
                             <span
                               key={idx}
