@@ -91,7 +91,11 @@ export const VentasPosView: React.FC = () => {
     return data.productos.filter((p) => {
       if (p.estado !== 'Disponible') return false;
       if (!q) return p.tipo === 'Venta rápida';
-      return p.nombre.toLowerCase().includes(q) || p.tecnica.toLowerCase().includes(q);
+      return (
+        p.nombre.toLowerCase().includes(q) ||
+        p.tecnica.toLowerCase().includes(q) ||
+        (p.categoria && p.categoria.toLowerCase().includes(q))
+      );
     });
   }, [data.productos, search]);
 
@@ -295,7 +299,7 @@ export const VentasPosView: React.FC = () => {
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-[#282829] truncate">{p.nombre}</div>
                     <div className="text-[11px] text-neutral-500 truncate">
-                      {p.tecnica} · {p.tipo}
+                      {p.categoria ? `${p.categoria} · ` : ''}{p.tecnica} · {p.tipo}
                     </div>
                   </div>
                   <div className="font-mono-num text-sm font-bold text-[#282829] shrink-0">

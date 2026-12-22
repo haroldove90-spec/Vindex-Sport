@@ -53,9 +53,11 @@ interface VindexContextValue {
   deleteClientes: (ids: string[]) => void;
   // CRUD Productos
   addProducto: (producto: Omit<Producto, 'id'>) => Producto;
+  addProductos: (productos: Omit<Producto, 'id'>[]) => Producto[];
   updateProducto: (id: string, patch: Partial<Producto>) => void;
   deleteProducto: (id: string) => void;
   deleteProductos: (ids: string[]) => void;
+  importSystemData: (payload: Partial<VindexStoreData>) => void;
   // CRUD Pedidos y sincronización
   addPedido: (pedido: Omit<Pedido, 'id' | 'folio'>, metodoAnticipo?: Pago['metodo']) => Pedido;
   updatePedido: (id: string, patch: Partial<Pedido>) => void;
@@ -533,6 +535,80 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       productos: [created, ...prev.productos],
     }));
     return created;
+  };
+
+  const addProductos = (newProductos: Omit<Producto, 'id'>[]): Producto[] => {
+    if (newProductos.length === 0) return [];
+    const now = Date.now();
+    const createdList: Producto[] = newProductos.map((p, idx) => ({
+      ...p,
+      id: `prod-${now}-${idx}`,
+      categoria: p.categoria || 'Deportivo / Uniformes',
+      registradoPor: p.registradoPor || activeAuthorName,
+      isSample: false,
+    }));
+    setData((prev) => ({
+      ...prev,
+      productos: [...createdList, ...prev.productos],
+    }));
+    return createdList;
+  };
+
+  const importSystemData = (payload: Partial<VindexStoreData>) => {
+    setData((prev) => {
+      let nextClientes = prev.clientes;
+      if (payload.clientes && payload.clientes.length > 0) {
+        const existingIds = new Set(prev.clientes.map((c) => c.id));
+        const toAdd = payload.clientes.filter((c) => !existingIds.has(c.id));
+        nextClientes = [...toAdd, ...prev.clientes];
+      }
+
+      let nextProductos = prev.productos;
+      if (payload.productos && payload.productos.length > 0) {
+        const existingIds = new Set(prev.productos.map((p) => p.id));
+        const toAdd = payload.productos.filter((p) => !existingIds.has(p.id));
+        nextProductos = [...toAdd, ...prev.productos];
+      }
+
+      let nextPedidos = prev.pedidos;
+      if (payload.pedidos && payload.pedidos.length > 0) {
+        const existingIds = new Set(prev.pedidos.map((p) => p.id));
+        const toAdd = payload.pedidos.filter((p) => !existingIds.has(p.id));
+        nextPedidos = [...toAdd, ...prev.pedidos];
+      }
+
+      let nextPagos = prev.pagos;
+      if (payload.pagos && payload.pagos.length > 0) {
+        const existingIds = new Set(prev.pagos.map((p) => p.id));
+        const toAdd = payload.pagos.filter((p) => !existingIds.has(p.id));
+        nextPagos = [...toAdd, ...prev.pagos];
+      }
+
+      let nextGastos = prev.gastos;
+      if (payload.gastos && payload.gastos.length > 0) {
+        const existingIds = new Set(prev.gastos.map((g) => g.id));
+        const toAdd = payload.gastos.filter((g) => !existingIds.has(g.id));
+        nextGastos = [...toAdd, ...prev.gastos];
+      }
+
+      let nextVentas = prev.ventas;
+      if (payload.ventas && payload.ventas.length > 0) {
+        const existingIds = new Set(prev.ventas.map((v) => v.id));
+        const toAdd = payload.ventas.filter((v) => !existingIds.has(v.id));
+        nextVentas = [...toAdd, ...prev.ventas];
+      }
+
+      return {
+        ...prev,
+        clientes: nextClientes,
+        productos: nextProductos,
+        pedidos: nextPedidos,
+        pagos: nextPagos,
+        gastos: nextGastos,
+        ventas: nextVentas,
+        config: payload.config ? { ...prev.config, ...payload.config } : prev.config,
+      };
+    });
   };
 
   const updateProducto = (id: string, patch: Partial<Producto>) => {
@@ -1069,9 +1145,11 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
         deleteCliente,
         deleteClientes,
         addProducto,
+        addProductos,
         updateProducto,
         deleteProducto,
         deleteProductos,
+        importSystemData,
         addPedido,
         updatePedido,
         deletePedido,

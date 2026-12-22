@@ -206,11 +206,35 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
                 ) : (
                   data.productos.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.nombre} ({formatCurrency(p.precio)})
+                      {p.categoria ? `[${p.categoria}] ` : ''}{p.nombre} ({formatCurrency(p.precio)})
                     </option>
                   ))
                 )}
               </select>
+            </div>
+
+            {/* Acceso rápido a relación deportiva importada */}
+            <div className="sm:col-span-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const cocktailProd = data.productos.find((p) => p.nombre.includes('COCKTAIL'));
+                  setForm((prev) => ({
+                    ...prev,
+                    productoId: cocktailProd?.id || prev.productoId,
+                    tituloTrabajo: 'UNIFORME COCKTAIL-PALMAS 2027',
+                    cantidad: 60,
+                    tallasResumen: 'Campo: 53 (M:9, L:27, XL:12, XXL:5) · Portero: 3 · Adic: 4 (Total: 60)',
+                    especificaciones: 'Relación oficial de 60 prendas según reporte de tallas, números y nombres.',
+                  }));
+                }}
+                className="w-full py-1.5 px-3 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer"
+              >
+                <span>Cargar relación Cocktail-Palmas 2027</span>
+                <span className="text-[11px] font-mono-num bg-blue-200/80 px-1.5 py-0.5 rounded text-blue-900">
+                  60 prendas
+                </span>
+              </button>
             </div>
             {!isClient && (
               <div className="sm:col-span-2">

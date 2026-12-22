@@ -112,6 +112,7 @@ const fromClienteRow = (r: Record<string, unknown>): Cliente => ({
 const toProductoRow = (p: Producto) => ({
   id: p.id,
   nombre: p.nombre,
+  categoria: p.categoria || 'Deportivo / Uniformes',
   variantes_text: p.variantesText,
   tecnica: p.tecnica,
   tipo: p.tipo,
@@ -125,6 +126,7 @@ const toProductoRow = (p: Producto) => ({
 const fromProductoRow = (r: Record<string, unknown>): Producto => ({
   id: String(r.id),
   nombre: String(r.nombre ?? ''),
+  categoria: String(r.categoria ?? 'Deportivo / Uniformes'),
   variantesText: String(r.variantes_text ?? ''),
   tecnica: (r.tecnica as Producto['tecnica']) || 'Sublimación',
   tipo: (r.tipo as Producto['tipo']) || 'Sobre pedido',

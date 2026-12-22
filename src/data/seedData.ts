@@ -163,6 +163,7 @@ export const SAMPLE_DATA: VindexStoreData = {
     {
       id: 'prod-1',
       nombre: 'GORRA DE ACRILANA',
+      categoria: 'Bordados y Gorras',
       variantesText: '1 variante · 1 extra',
       tecnica: 'Bordados',
       tipo: 'Sobre pedido',
@@ -175,6 +176,7 @@ export const SAMPLE_DATA: VindexStoreData = {
     {
       id: 'prod-2',
       nombre: 'PLAYERA CUELLO REDONDO DRY-FIT',
+      categoria: 'Playeras y Jerseys',
       variantesText: '2 variantes (Manga corta / Larga)',
       tecnica: 'Sublimación',
       tipo: 'Sobre pedido',
@@ -187,6 +189,7 @@ export const SAMPLE_DATA: VindexStoreData = {
     {
       id: 'prod-3',
       nombre: 'PLAYERA Y SHORT FÚTBOL',
+      categoria: 'Uniformes Deportivos / Clubes',
       variantesText: '3 variantes · Uniforme completo',
       tecnica: 'Sublimación',
       tipo: 'Sobre pedido',
@@ -199,6 +202,7 @@ export const SAMPLE_DATA: VindexStoreData = {
     {
       id: 'prod-4',
       nombre: 'CALCETA DEPORTIVA PRO',
+      categoria: 'Accesorios',
       variantesText: 'Unitalla · Stock mostrador',
       tecnica: 'Corte y Costura',
       tipo: 'Venta rápida',
@@ -211,6 +215,7 @@ export const SAMPLE_DATA: VindexStoreData = {
     {
       id: 'prod-5',
       nombre: 'TERMO INOX SUBLIMADO 750ML',
+      categoria: 'Accesorios',
       variantesText: 'Blanco / Negro mate',
       tecnica: 'Sublimación',
       tipo: 'Venta rápida',
@@ -219,6 +224,19 @@ export const SAMPLE_DATA: VindexStoreData = {
       registradoPor: 'admin',
       estado: 'Disponible',
       isSample: true,
+    },
+    {
+      id: 'prod-6',
+      nombre: 'UNIFORME COCKTAIL-PALMAS 2027 (VETERANOS Y MASTER)',
+      categoria: 'Uniformes Deportivos / Clubes',
+      variantesText: '60 prendas · Campo (53), Portero (3), Adicionales (4)',
+      tecnica: 'Sublimación',
+      tipo: 'Sobre pedido',
+      precio: 380,
+      piezasDesde: 1,
+      registradoPor: 'admin',
+      estado: 'Disponible',
+      isSample: false,
     },
   ],
   pedidos: [

@@ -65,6 +65,7 @@ create trigger trg_clientes_updated_at
 create table if not exists public.productos (
   id text primary key,
   nombre text not null,
+  categoria text not null default 'Deportivo / Uniformes',
   variantes_text text not null default '',
   tecnica text not null default 'Sublimación'
     check (tecnica in ('Sublimación', 'Bordados', 'DTF', 'Corte y Costura', 'Vinil Textil')),
@@ -79,7 +80,11 @@ create table if not exists public.productos (
   updated_at timestamptz not null default now()
 );
 
+-- Migración segura si la tabla ya existía
+alter table public.productos add column if not exists categoria text not null default 'Deportivo / Uniformes';
+
 create index if not exists idx_productos_tipo on public.productos (tipo);
+create index if not exists idx_productos_categoria on public.productos (categoria);
 create index if not exists idx_productos_is_sample on public.productos (is_sample);
 
 drop trigger if exists trg_productos_updated_at on public.productos;

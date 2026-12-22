@@ -45,6 +45,7 @@ export interface Cliente {
 export interface Producto {
   id: string;
   nombre: string;
+  categoria?: string;
   variantesText: string;
   tecnica: 'Sublimación' | 'Bordados' | 'DTF' | 'Corte y Costura' | 'Vinil Textil';
   tipo: 'Sobre pedido' | 'Venta rápida';
@@ -53,6 +54,24 @@ export interface Producto {
   registradoPor: string;
   estado: 'Disponible' | 'Agotado';
   isSample?: boolean;
+}
+
+export interface JugadorRosterItem {
+  id?: string;
+  numero: string;
+  nombre: string;
+  talla: string;
+  tipoPrenda: 'UNIFORME (CAMPO)' | 'PORTERO SOLO PLAYERA' | 'SOLO PLAYERA ADIC.' | string;
+  observaciones?: string;
+  cantidad?: number;
+}
+
+export interface ResumenTallaFila {
+  talla: string;
+  uniformesCampo: number;
+  portero: number;
+  playeraAdic: number;
+  total: number;
 }
 
 export type EtapaPedido =

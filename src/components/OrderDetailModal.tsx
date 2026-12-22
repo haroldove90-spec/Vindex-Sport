@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Banknote,
+  BarChart3,
   CheckCircle2,
   ExternalLink,
   Layers,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 import { AnotacionesCard } from './AnotacionesCard';
 import { ConfirmDialog } from './ConfirmDialog';
+import { MetricasTallasModal } from './MetricasTallasModal';
 import { RemisionTicketModal } from './RemisionTicketModal';
 import { useVindexStore } from '../context/VindexStoreContext';
 import type { EtapaPedido, Pago, Pedido } from '../types/vindex';
@@ -44,6 +46,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
   const [cobroMonto, setCobroMonto] = useState<number>(0);
   const [cobroMetodo, setCobroMetodo] = useState<Pago['metodo']>('Efectivo');
   const [cobroEntregar, setCobroEntregar] = useState<boolean>(true);
+  const [showMetricas, setShowMetricas] = useState(false);
 
   if (!order) return null;
 
@@ -129,7 +132,17 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
               </div>
               <div>
                 <div className="text-xs text-neutral-500">Tallas</div>
-                <div className="text-xs font-medium text-[#282829]">{order.tallasResumen}</div>
+                <div className="text-xs font-medium text-[#282829] flex flex-wrap items-center gap-2">
+                  <span>{order.tallasResumen}</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowMetricas(true)}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 px-2 py-0.5 rounded cursor-pointer transition-colors"
+                  >
+                    <BarChart3 className="w-3 h-3" />
+                    <span>Ver resumen por talla y gráfica</span>
+                  </button>
+                </div>
               </div>
               <div>
                 <div className="text-xs text-neutral-500">Estado de impresión</div>
@@ -298,7 +311,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                   </span>
                 </div>
                 <div className="bg-[#F6F7F9] rounded-xl border border-neutral-200 divide-y divide-neutral-200/70 overflow-hidden text-xs">
-                  {orderPagos.map((p) => (
+                  {orderPagos.map((p: Pago) => (
                     <div
                       key={p.id}
                       className="px-3.5 py-2 flex items-center justify-between text-neutral-700 font-mono-num"
@@ -424,6 +437,13 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
         config={data.config}
         pagos={data.pagos}
         onClose={() => setRemisionOpen(false)}
+      />
+
+      <MetricasTallasModal
+        open={showMetricas}
+        onClose={() => setShowMetricas(false)}
+        titulo={order.tituloTrabajo || 'RESUMEN DE PRENDAS POR TALLA'}
+        subtitulo={`Remisión ${order.folio} · ${order.clienteNombre}`}
       />
 
       <ConfirmDialog

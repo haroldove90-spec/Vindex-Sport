@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, CloudUpload, Database, FileText, Receipt, RefreshCw, Store, Trash2 } from 'lucide-react';
+import { Check, CloudUpload, Database, Download, FileText, Receipt, RefreshCw, Store, Trash2 } from 'lucide-react';
 import { ClearSampleDataModal } from '../components/ClearSampleDataModal';
 import { useVindexStore } from '../context/VindexStoreContext';
 import { VINDEX_LOGO_FALLBACK, VINDEX_LOGO_URL } from '../data/seedData';
@@ -9,6 +9,7 @@ import {
   isSupabaseKeyInvalidUrl,
   type SupabaseSyncResult,
 } from '../services/supabaseService';
+import { exportCompleteSystemCSV } from '../utils/excelImportExport';
 
 type ConfigTab = 'negocio' | 'ticket' | 'membretada' | 'sistema';
 
@@ -353,6 +354,14 @@ export const ConfiguracionView: React.FC = () => {
                     >
                       <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
                       <span>Descargar desde Supabase</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => exportCompleteSystemCSV(data)}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl border border-neutral-200 bg-white text-[#282829] text-xs font-semibold hover:bg-neutral-50 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-4 h-4 text-emerald-700" />
+                      <span>Exportar toda la base de datos (Excel/CSV)</span>
                     </button>
                   </div>
                 )}
