@@ -31,6 +31,27 @@ import { getLocalTodayIso, isPrintableTecnica } from '../utils/formatters';
 
 const STORAGE_KEY = 'vindex_sport_db_v1';
 const SAMPLE_CLEARED_KEY = 'vindex_sample_data_cleared';
+const AUTH_ROLE_KEY = 'vindex_auth_role';
+const AUTH_MODULE_KEY = 'vindex_auth_module';
+const AUTH_CLIENT_ID_KEY = 'vindex_auth_client_id';
+
+function loadInitialSession(): { role: RoleId | null; module: ModuleId; clientId: string } {
+  try {
+    const savedRole = localStorage.getItem(AUTH_ROLE_KEY) as RoleId | null;
+    const savedModule = (localStorage.getItem(AUTH_MODULE_KEY) as ModuleId | null) || 'dashboard';
+    const savedClientId = localStorage.getItem(AUTH_CLIENT_ID_KEY) || '';
+    if (savedRole && savedRole in ROLE_MAP) {
+      const allowedModules = ROLE_MAP[savedRole].modules;
+      const validModule = allowedModules.includes(savedModule)
+        ? savedModule
+        : ROLE_MAP[savedRole].defaultModule;
+      return { role: savedRole, module: validModule, clientId: savedClientId };
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return { role: null, module: 'dashboard', clientId: '' };
+}
 
 interface VindexContextValue {
   activeRole: RoleId | null;
@@ -218,18 +239,52 @@ function loadInitialStore(): { store: VindexStoreData; cleared: boolean } {
 
 export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const initial = useMemo(() => loadInitialStore(), []);
+  const initialSession = useMemo(() => loadInitialSession(), []);
   const [data, setData] = useState<VindexStoreData>(initial.store);
   const [sampleCleared, setSampleCleared] = useState<boolean>(initial.cleared);
-  const [activeRole, setActiveRole] = useState<RoleId | null>(null);
-  const [activeModule, setActiveModule] = useState<ModuleId>('dashboard');
+  const [activeRole, setActiveRole] = useState<RoleId | null>(initialSession.role);
+  const [activeModule, setActiveModule] = useState<ModuleId>(initialSession.module);
   const [activeClientId, setActiveClientId] = useState<string>(
-    initial.store.clientes[0]?.id || ''
+    initialSession.clientId || initial.store.clientes[0]?.id || ''
   );
   const [lastSyncResult, setLastSyncResult] = useState<SupabaseSyncResult | null>(null);
   const supabaseHydratedRef = useRef(false);
   const skipNextPushRef = useRef(false);
   const dirtyRef = useRef(false);
   const latestDataRef = useRef(data);
+
+  // Persistir sesión de autenticación y navegación activa
+  useEffect(() => {
+    try {
+      if (activeRole) {
+        localStorage.setItem(AUTH_ROLE_KEY, activeRole);
+      } else {
+        localStorage.removeItem(AUTH_ROLE_KEY);
+      }
+    } catch {
+      // Ignore
+    }
+  }, [activeRole]);
+
+  useEffect(() => {
+    try {
+      if (activeRole && activeModule) {
+        localStorage.setItem(AUTH_MODULE_KEY, activeModule);
+      }
+    } catch {
+      // Ignore
+    }
+  }, [activeRole, activeModule]);
+
+  useEffect(() => {
+    try {
+      if (activeClientId) {
+        localStorage.setItem(AUTH_CLIENT_ID_KEY, activeClientId);
+      }
+    } catch {
+      // Ignore
+    }
+  }, [activeClientId]);
 
   useEffect(() => {
     latestDataRef.current = data;
@@ -439,6 +494,11 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const selectRole = (role: RoleId) => {
     setActiveRole(role);
+    try {
+      localStorage.setItem(AUTH_ROLE_KEY, role);
+    } catch {
+      // Ignore
+    }
     const matchingActiveUsers = data.usuarios.filter(
       (u) => u.rol === role && u.estado === 'Activo'
     );
@@ -448,11 +508,24 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       if (union.length > 0) mods = union;
     }
     const def = ROLE_MAP[role].defaultModule;
-    setActiveModule(mods.includes(def) ? def : mods[0] || def);
+    const targetMod = mods.includes(def) ? def : mods[0] || def;
+    setActiveModule(targetMod);
+    try {
+      localStorage.setItem(AUTH_MODULE_KEY, targetMod);
+    } catch {
+      // Ignore
+    }
   };
 
   const logout = () => {
     setActiveRole(null);
+    try {
+      localStorage.removeItem(AUTH_ROLE_KEY);
+      localStorage.removeItem(AUTH_MODULE_KEY);
+      localStorage.removeItem(AUTH_CLIENT_ID_KEY);
+    } catch {
+      // Ignore
+    }
   };
 
   const clearSampleData = async (): Promise<SupabaseCleanupResult> => {

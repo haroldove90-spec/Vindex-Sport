@@ -1,14 +1,18 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Banknote,
   BarChart3,
+  Check,
   CheckCircle2,
   ExternalLink,
   Eye,
   Image as ImageIcon,
   Layers,
+  Loader2,
+  Plus,
   Printer,
   Trash2,
+  UploadCloud,
   X,
 } from 'lucide-react';
 import { AnotacionesCard } from './AnotacionesCard';
@@ -40,8 +44,14 @@ interface OrderDetailModalProps {
 }
 
 export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClose }) => {
-  const { data, activeRole, cambiarEtapaPedido, deletePedido, liquidarYEntregarPedido } =
-    useVindexStore();
+  const {
+    data,
+    activeRole,
+    cambiarEtapaPedido,
+    deletePedido,
+    liquidarYEntregarPedido,
+    updatePedido,
+  } = useVindexStore();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [remisionOpen, setRemisionOpen] = useState(false);
   const [showCobroForm, setShowCobroForm] = useState(false);
@@ -50,6 +60,82 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
   const [cobroEntregar, setCobroEntregar] = useState<boolean>(true);
   const [showMetricas, setShowMetricas] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [orderUploadProgress, setOrderUploadProgress] = useState<{
+    name: string;
+    size: string;
+    progress: number;
+    status: 'uploading' | 'completed';
+  } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleAttachImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!order || !e.target.files || e.target.files.length === 0) return;
+    const file = e.target.files[0];
+    const sizeFormatted =
+      file.size > 1024 * 1024
+        ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
+        : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+
+    setOrderUploadProgress({
+      name: file.name,
+      size: sizeFormatted,
+      progress: 20,
+      status: 'uploading',
+    });
+
+    const reader = new FileReader();
+    const progressTimer = setInterval(() => {
+      setOrderUploadProgress((prev) => {
+        if (!prev || prev.status !== 'uploading') return prev;
+        const next = Math.min(92, prev.progress + 15);
+        return { ...prev, progress: next };
+      });
+    }, 85);
+
+    reader.onprogress = (ev) => {
+      if (ev.lengthComputable && ev.total > 0) {
+        const percent = Math.min(95, Math.round((ev.loaded / ev.total) * 95));
+        setOrderUploadProgress((prev) =>
+          prev ? { ...prev, progress: Math.max(prev.progress, percent) } : null
+        );
+      }
+    };
+
+    reader.onload = (ev) => {
+      clearInterval(progressTimer);
+      const dataUrl = ev.target?.result as string;
+      const current = order.disenoArchivos || [];
+      const entry =
+        dataUrl && (file.type.startsWith('image/') || file.name.match(/\.(png|jpe?g|webp|svg)$/i))
+          ? dataUrl
+          : `Archivo: ${file.name}`;
+      const nextFiles = [...current, entry];
+
+      setOrderUploadProgress({
+        name: file.name,
+        size: sizeFormatted,
+        progress: 100,
+        status: 'completed',
+      });
+
+      updatePedido(order.id, {
+        disenoArchivos: nextFiles,
+        disenosSubidos: nextFiles.length,
+      });
+
+      setTimeout(() => {
+        setOrderUploadProgress(null);
+      }, 2500);
+    };
+
+    reader.onerror = () => {
+      clearInterval(progressTimer);
+      setOrderUploadProgress(null);
+    };
+
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
 
   const orderId = order?.id;
   const orderPagos = useMemo(
@@ -354,14 +440,62 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
             )}
 
             {/* Uploaded Design Files / Links / Images */}
-            {(order.disenoArchivos || []).length > 0 && (
-              <div>
-                <div className="text-xs font-semibold text-neutral-500 mb-2 flex items-center justify-between">
-                  <span className="flex items-center gap-1.5">
-                    <ImageIcon className="w-3.5 h-3.5 text-rose-500" />
-                    <span>Archivos y muestras de diseño ({order.disenoArchivos.length})</span>
-                  </span>
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-neutral-500 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <ImageIcon className="w-3.5 h-3.5 text-rose-500" />
+                  <span>Archivos y muestras de diseño ({(order.disenoArchivos || []).length})</span>
+                </span>
+                <div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*,.pdf"
+                    className="hidden"
+                    onChange={handleAttachImage}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Adjuntar imagen</span>
+                  </button>
                 </div>
+              </div>
+
+              {/* Indicador de subida con porcentaje */}
+              {orderUploadProgress && (
+                <div className="p-3 bg-rose-50/80 border border-rose-200/90 rounded-xl space-y-2 animate-in fade-in duration-150 shadow-2xs">
+                  <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-1.5 font-semibold text-rose-900">
+                      {orderUploadProgress.status === 'completed' ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      ) : (
+                        <Loader2 className="w-4 h-4 text-rose-600 animate-spin shrink-0" />
+                      )}
+                      <span className="truncate max-w-[200px]">{orderUploadProgress.name}</span>
+                      <span className="text-[10px] text-neutral-400 shrink-0">
+                        ({orderUploadProgress.size})
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-bold font-mono text-rose-700 shrink-0">
+                      {orderUploadProgress.progress}%
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-neutral-100 overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-150 ${
+                        orderUploadProgress.progress === 100 ? 'bg-emerald-500' : 'bg-rose-500'
+                      }`}
+                      style={{ width: `${orderUploadProgress.progress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {(order.disenoArchivos || []).length > 0 && (
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   {order.disenoArchivos.map((file, idx) => {
@@ -408,8 +542,8 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                     );
                   })}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
             <div>
               <div className="text-xs font-semibold text-neutral-500 mb-1">Especificaciones</div>

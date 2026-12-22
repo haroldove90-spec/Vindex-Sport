@@ -5,10 +5,12 @@ import {
   Briefcase,
   Calendar,
   Check,
+  CheckCircle2,
   Clock,
   Eye,
   FileText,
   Image as ImageIcon,
+  Loader2,
   Scissors,
   Search,
   Trash2,
@@ -29,6 +31,14 @@ export interface UploadedFileItem {
   dataUrl: string;
   size: string;
   type: string;
+}
+
+export interface UploadTaskItem {
+  id: string;
+  name: string;
+  size: string;
+  progress: number;
+  status: 'uploading' | 'completed';
 }
 
 interface NuevoPedidoModalProps {
@@ -58,6 +68,7 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
 
   // File drag-and-drop / upload state
   const [uploadedImages, setUploadedImages] = useState<UploadedFileItem[]>([]);
+  const [uploadTasks, setUploadTasks] = useState<UploadTaskItem[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const [previewModalImage, setPreviewModalImage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -129,20 +140,67 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
     );
   }, [data.productos, form.categoria]);
 
-  // Handle image files from drag-drop or file input
+  // Handle image files from drag-drop or file input with live percentage
   const handleImageFiles = (files: FileList | File[] | null) => {
     if (!files || files.length === 0) return;
     const fileArray = Array.from(files);
 
     fileArray.forEach((file) => {
+      const taskId = `task-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const sizeFormatted =
+        file.size > 1024 * 1024
+          ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
+          : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+
+      // Registrar tarea con progreso inicial
+      setUploadTasks((prev) => [
+        ...prev,
+        {
+          id: taskId,
+          name: file.name,
+          size: sizeFormatted,
+          progress: 18,
+          status: 'uploading',
+        },
+      ]);
+
       const reader = new FileReader();
+
+      // Animación suave de porcentaje mientras se lee y procesa el archivo
+      const progressTimer = setInterval(() => {
+        setUploadTasks((prev) =>
+          prev.map((t) => {
+            if (t.id === taskId && t.status === 'uploading') {
+              const increment = Math.floor(Math.random() * 20 + 12);
+              const next = Math.min(92, t.progress + increment);
+              return { ...t, progress: next };
+            }
+            return t;
+          })
+        );
+      }, 85);
+
+      reader.onprogress = (e) => {
+        if (e.lengthComputable && e.total > 0) {
+          const nativePercent = Math.min(95, Math.round((e.loaded / e.total) * 95));
+          setUploadTasks((prev) =>
+            prev.map((t) =>
+              t.id === taskId && t.status === 'uploading'
+                ? { ...t, progress: Math.max(t.progress, nativePercent) }
+                : t
+            )
+          );
+        }
+      };
+
       reader.onload = (e) => {
+        clearInterval(progressTimer);
         const result = e.target?.result as string;
         if (result) {
-          const sizeFormatted =
-            file.size > 1024 * 1024
-              ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
-              : `${Math.round(file.size / 1024)} KB`;
+          // Marcar al 100% completado
+          setUploadTasks((prev) =>
+            prev.map((t) => (t.id === taskId ? { ...t, progress: 100, status: 'completed' } : t))
+          );
 
           setUploadedImages((prev) => [
             ...prev,
@@ -154,8 +212,19 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
               type: file.type || 'image/png',
             },
           ]);
+
+          // Desvanecer notificación de progreso tras 3.5 segundos
+          setTimeout(() => {
+            setUploadTasks((prev) => prev.filter((t) => t.id !== taskId));
+          }, 3500);
         }
       };
+
+      reader.onerror = () => {
+        clearInterval(progressTimer);
+        setUploadTasks((prev) => prev.filter((t) => t.id !== taskId));
+      };
+
       reader.readAsDataURL(file);
     });
   };
@@ -201,6 +270,7 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
     if (!open) return;
     setStep(1);
     setUploadedImages([]);
+    setUploadTasks([]);
 
     const initialCliente = isClient
       ? data.clientes.find((c) => c.id === activeClientId)
@@ -727,6 +797,73 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
                   )}
                 </div>
 
+                {/* Indicador interactivo de progreso y porcentaje de subida */}
+                {uploadTasks.length > 0 && (
+                  <div className="p-3.5 bg-rose-50/80 border border-rose-200/90 rounded-2xl space-y-2.5 animate-in fade-in duration-200 shadow-2xs">
+                    <div className="flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-2 font-bold text-rose-900">
+                        <Loader2 className="w-4 h-4 text-rose-600 animate-spin shrink-0" />
+                        <span>Subiendo imagen al sistema...</span>
+                      </div>
+                      <span className="text-[11px] font-mono-num font-bold text-rose-700 bg-white px-2 py-0.5 rounded-lg border border-rose-200/60 shadow-2xs">
+                        {uploadTasks.filter((t) => t.status === 'completed').length} de {uploadTasks.length} listo(s)
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      {uploadTasks.map((task) => (
+                        <div
+                          key={task.id}
+                          className="bg-white p-2.5 rounded-xl border border-rose-100 shadow-2xs space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between text-xs gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              {task.status === 'completed' ? (
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                              ) : (
+                                <UploadCloud className="w-4 h-4 text-rose-500 shrink-0 animate-bounce" />
+                              )}
+                              <span className="font-semibold text-neutral-800 truncate text-[11px] max-w-[180px] sm:max-w-[280px]">
+                                {task.name}
+                              </span>
+                              <span className="text-[10px] text-neutral-400 shrink-0">
+                                ({task.size})
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0 font-mono-num">
+                              <span
+                                className={`text-[11px] font-bold ${
+                                  task.progress === 100 ? 'text-emerald-600' : 'text-rose-600'
+                                }`}
+                              >
+                                {task.progress}%
+                              </span>
+                              {task.status === 'completed' && (
+                                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                                  Listo
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Barra de porcentaje de subida */}
+                          <div className="w-full h-2 rounded-full bg-neutral-100 overflow-hidden relative">
+                            <div
+                              className={`h-full rounded-full transition-all duration-150 ease-out ${
+                                task.progress === 100
+                                  ? 'bg-emerald-500'
+                                  : 'bg-gradient-to-r from-rose-500 to-rose-600'
+                              }`}
+                              style={{ width: `${task.progress}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* Dropzone Container */}
                 <div
                   onDragOver={handleDragOver}
@@ -786,6 +923,12 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
                               <span className="text-[9px] font-bold uppercase">PDF / DOC</span>
                             </div>
                           )}
+
+                          {/* Badge de subida confirmada */}
+                          <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-emerald-600/90 text-white text-[9px] font-bold flex items-center gap-1 backdrop-blur-xs shadow-xs">
+                            <Check className="w-2.5 h-2.5" />
+                            <span>100% Subido</span>
+                          </div>
 
                           {/* Quick preview overlay */}
                           <button
