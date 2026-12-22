@@ -51,19 +51,22 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
   const [showMetricas, setShowMetricas] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
 
+  const orderId = order?.id;
+  const orderPagos = useMemo(
+    () =>
+      orderId
+        ? data.pagos
+            .filter((p) => p.pedidoId === orderId)
+            .sort((a, b) => a.fecha.localeCompare(b.fecha))
+        : [],
+    [data.pagos, orderId]
+  );
+
   if (!order) return null;
 
   const isClient = activeRole === 'cliente';
   const canEditStage = !isClient;
   const saldo = Math.max(0, order.total - order.pagado);
-
-  const orderPagos = useMemo(
-    () =>
-      data.pagos
-        .filter((p) => p.pedidoId === order.id)
-        .sort((a, b) => a.fecha.localeCompare(b.fecha)),
-    [data.pagos, order.id]
-  );
 
   const handleOpenCobro = (montoInicial: number) => {
     setCobroMonto(montoInicial);
