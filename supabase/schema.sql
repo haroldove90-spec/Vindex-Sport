@@ -137,7 +137,7 @@ create table if not exists public.pedidos (
   responsable_costura text not null default 'Por asignar',
   anotaciones jsonb not null default '[]'::jsonb,
   is_cotizacion boolean not null default false,
-  is_sample boolean not null default false,
+  is_sample boolean not null default false
 );
 
 -- Migración segura si la tabla ya existía
@@ -156,6 +156,47 @@ create index if not exists idx_pedidos_is_sample on public.pedidos (is_sample);
 drop trigger if exists trg_pedidos_updated_at on public.pedidos;
 create trigger trg_pedidos_updated_at
   before update on public.pedidos
+  for each row execute function public.set_updated_at();
+
+-- 5.1 Tabla: cotizaciones (Historial separado e independiente de cotizaciones y presupuestos)
+create table if not exists public.cotizaciones (
+  id text primary key,
+  folio text not null,
+  cliente_id text not null default '',
+  cliente_nombre text not null default '',
+  titulo_trabajo text not null default '',
+  producto_id text not null default '',
+  producto_nombre text not null default '',
+  tecnica text not null default 'Sublimación',
+  cantidad integer not null default 1,
+  tallas_resumen text not null default '',
+  especificaciones text not null default '',
+  fecha_inicio text not null default '',
+  fecha_entrega text not null default '',
+  hora_entrega text not null default '17:00',
+  etapa text not null default 'Diseño',
+  total numeric(12,2) not null default 0,
+  pagado numeric(12,2) not null default 0,
+  disenos_subidos integer not null default 0,
+  disenos_requeridos integer not null default 2,
+  diseno_archivos jsonb not null default '[]'::jsonb,
+  estado text not null default 'Pendiente'
+    check (estado in ('Pendiente', 'Convertida', 'Cancelada')),
+  pedido_folio_convertido text null,
+  pedido_id_convertido text null,
+  anotaciones jsonb not null default '[]'::jsonb,
+  is_sample boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_cotizaciones_folio on public.cotizaciones (folio);
+create index if not exists idx_cotizaciones_cliente_id on public.cotizaciones (cliente_id);
+create index if not exists idx_cotizaciones_estado on public.cotizaciones (estado);
+create index if not exists idx_cotizaciones_is_sample on public.cotizaciones (is_sample);
+
+drop trigger if exists trg_cotizaciones_updated_at on public.cotizaciones;
+create trigger trg_cotizaciones_updated_at
+  before update on public.cotizaciones
   for each row execute function public.set_updated_at();
 
 -- 6. Tabla: pagos
@@ -272,6 +313,7 @@ grant select, insert, update, delete on table
   public.clientes,
   public.productos,
   public.pedidos,
+  public.cotizaciones,
   public.pagos,
   public.ventas,
   public.gastos,
@@ -286,6 +328,7 @@ alter table public.configuracion enable row level security;
 alter table public.clientes enable row level security;
 alter table public.productos enable row level security;
 alter table public.pedidos enable row level security;
+alter table public.cotizaciones enable row level security;
 alter table public.pagos enable row level security;
 alter table public.ventas enable row level security;
 alter table public.gastos enable row level security;
@@ -305,6 +348,10 @@ create policy "vindex_all_productos" on public.productos
 
 drop policy if exists "vindex_all_pedidos" on public.pedidos;
 create policy "vindex_all_pedidos" on public.pedidos
+  for all to anon, authenticated using (true) with check (true);
+
+drop policy if exists "vindex_all_cotizaciones" on public.cotizaciones;
+create policy "vindex_all_cotizaciones" on public.cotizaciones
   for all to anon, authenticated using (true) with check (true);
 
 drop policy if exists "vindex_all_pagos" on public.pagos;

@@ -14,9 +14,6 @@ import type {
   VindexStoreData,
 } from '../types/vindex';
 
-const RAW_SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || '';
-const SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) || '';
-
 /**
  * Normaliza la URL base de Supabase eliminando "/rest/v1" o diagonales finales
  * para que createClient funcione aunque se copie el endpoint REST.
@@ -28,38 +25,56 @@ export function normalizeSupabaseUrl(url: string): string {
     .replace(/\/+$/, '');
 }
 
-const SUPABASE_URL = normalizeSupabaseUrl(RAW_SUPABASE_URL);
+export function getSupabaseConfig(): { url: string; key: string } {
+  const rawUrl =
+    ((import.meta as unknown as { env?: Record<string, string> })?.env?.VITE_SUPABASE_URL) ||
+    (typeof process !== 'undefined' ? process.env?.VITE_SUPABASE_URL : '') ||
+    '';
+  const rawKey =
+    ((import.meta as unknown as { env?: Record<string, string> })?.env?.VITE_SUPABASE_ANON_KEY) ||
+    (typeof process !== 'undefined' ? process.env?.VITE_SUPABASE_ANON_KEY : '') ||
+    '';
+  return {
+    url: normalizeSupabaseUrl(rawUrl),
+    key: rawKey.trim(),
+  };
+}
 
 let cachedClient: SupabaseClient | null = null;
+let lastClientKey = '';
 
 export function isSupabaseKeyInvalidUrl(): boolean {
-  const key = SUPABASE_ANON_KEY.trim();
+  const { key } = getSupabaseConfig();
   return /^https?:\/\//i.test(key);
 }
 
 export function isSupabaseConfigured(): boolean {
-  const key = SUPABASE_ANON_KEY.trim();
+  const { url, key } = getSupabaseConfig();
   return Boolean(
-    SUPABASE_URL &&
-      SUPABASE_URL.startsWith('http') &&
+    url &&
+      url.startsWith('http') &&
       key.length > 10 &&
       !isSupabaseKeyInvalidUrl()
   );
 }
 
 export function getSupabaseBaseUrl(): string {
-  return SUPABASE_URL;
+  return getSupabaseConfig().url;
 }
 
 export function getSupabaseClient(): SupabaseClient | null {
   if (!isSupabaseConfigured()) return null;
-  if (!cachedClient) {
-    cachedClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY.trim());
+  const { url, key } = getSupabaseConfig();
+  const cacheKey = `${url}:${key}`;
+  if (!cachedClient || lastClientKey !== cacheKey) {
+    cachedClient = createClient(url, key);
+    lastClientKey = cacheKey;
   }
   return cachedClient;
 }
 
 export const SUPABASE_SAMPLE_TABLES = [
+  'cotizaciones',
   'pagos',
   'ventas',
   'pedidos',
@@ -169,13 +184,38 @@ const toPedidoRow = (p: Pedido) => ({
   responsable_costura: p.responsableCostura,
   anotaciones: Array.isArray(p.anotaciones) ? p.anotaciones : [],
   is_cotizacion: Boolean(p.isCotizacion) || String(p.folio ?? '').startsWith('C'),
-  cotizacion_estado: p.cotizacionEstado || (Boolean(p.isCotizacion) || String(p.folio ?? '').startsWith('C') ? 'Pendiente' : null),
-  pedido_folio_convertido: p.pedidoFolioConvertido || null,
-  pedido_id_convertido: p.pedidoIdConvertido || null,
   is_sample: Boolean(p.isSample),
 });
 
-const fromPedidoRow = (r: Record<string, unknown>): Pedido => ({
+const toCotizacionRow = (c: Pedido) => ({
+  id: c.id,
+  folio: c.folio,
+  cliente_id: c.clienteId,
+  cliente_nombre: c.clienteNombre,
+  titulo_trabajo: c.tituloTrabajo,
+  producto_id: c.productoId,
+  producto_nombre: c.productoNombre,
+  tecnica: c.tecnica,
+  cantidad: Number(c.cantidad || 0),
+  tallas_resumen: c.tallasResumen,
+  especificaciones: c.especificaciones,
+  fecha_inicio: c.fechaInicio,
+  fecha_entrega: c.fechaEntrega,
+  hora_entrega: c.horaEntrega,
+  etapa: c.etapa,
+  total: Number(c.total || 0),
+  pagado: Number(c.pagado || 0),
+  disenos_subidos: Number(c.disenosSubidos || 0),
+  disenos_requeridos: Number(c.disenosRequeridos || 0),
+  diseno_archivos: Array.isArray(c.disenoArchivos) ? c.disenoArchivos : [],
+  estado: c.cotizacionEstado || 'Pendiente',
+  pedido_folio_convertido: c.pedidoFolioConvertido || null,
+  pedido_id_convertido: c.pedidoIdConvertido || null,
+  anotaciones: Array.isArray(c.anotaciones) ? c.anotaciones : [],
+  is_sample: Boolean(c.isSample),
+});
+
+const fromCotizacionRow = (r: Record<string, unknown>): Pedido => ({
   id: String(r.id),
   folio: String(r.folio ?? ''),
   clienteId: String(r.cliente_id ?? ''),
@@ -196,24 +236,75 @@ const fromPedidoRow = (r: Record<string, unknown>): Pedido => ({
   disenosSubidos: Number(r.disenos_subidos ?? 0),
   disenosRequeridos: Number(r.disenos_requeridos ?? 2),
   disenoArchivos: Array.isArray(r.diseno_archivos) ? (r.diseno_archivos as string[]) : [],
-  sublimacionEstado: (r.sublimacion_estado as Pedido['sublimacionEstado']) || 'Por imprimir',
-  fechaImpresion: r.fecha_impresion ? String(r.fecha_impresion) : undefined,
-  impresoPor: r.impreso_por ? String(r.impreso_por) : undefined,
-  rolloPapel: String(r.rollo_papel ?? ''),
-  temperatura: String(r.temperatura ?? ''),
-  piezasCortadas: Number(r.piezas_cortadas ?? 0),
-  costuraEstado: (r.costura_estado as Pedido['costuraEstado']) || 'En espera',
-  paquetes: Number(r.paquetes ?? 0),
-  responsableCostura: String(r.responsable_costura ?? 'Por asignar'),
+  sublimacionEstado: 'Por imprimir',
+  rolloPapel: '',
+  temperatura: '',
+  piezasCortadas: 0,
+  costuraEstado: 'En espera',
+  paquetes: 0,
+  responsableCostura: 'Por asignar',
   anotaciones: Array.isArray(r.anotaciones) ? (r.anotaciones as AnotacionPedido[]) : [],
-  isCotizacion: Boolean(r.is_cotizacion) || String(r.folio ?? '').startsWith('C'),
-  cotizacionEstado:
-    (r.cotizacion_estado as Pedido['cotizacionEstado']) ||
-    (Boolean(r.is_cotizacion) || String(r.folio ?? '').startsWith('C') ? 'Pendiente' : undefined),
+  isCotizacion: true,
+  cotizacionEstado: (r.estado as Pedido['cotizacionEstado']) || 'Pendiente',
   pedidoFolioConvertido: r.pedido_folio_convertido ? String(r.pedido_folio_convertido) : undefined,
   pedidoIdConvertido: r.pedido_id_convertido ? String(r.pedido_id_convertido) : undefined,
   isSample: Boolean(r.is_sample),
 });
+
+const fromPedidoRow = (r: Record<string, unknown>): Pedido => {
+  const isCot = Boolean(r.is_cotizacion) || String(r.folio ?? '').startsWith('C');
+  const anotaciones = Array.isArray(r.anotaciones) ? (r.anotaciones as AnotacionPedido[]) : [];
+  const convertedNote = anotaciones.find(
+    (n) => typeof n?.texto === 'string' && n.texto.toLowerCase().includes('convertido')
+  );
+  const matchConverted = convertedNote?.texto?.match(/Convertido(?:\s+de\s+la\s+cotización\s+[A-Z0-9-]+\s+a\s+pedido|\s+a\s+pedido)?\s+([A-Z0-9-]+)/i);
+  const derivedConvertedFolio = matchConverted ? matchConverted[1] : undefined;
+
+  let cotizacionEstado: Pedido['cotizacionEstado'] = undefined;
+  if (r.cotizacion_estado) {
+    cotizacionEstado = r.cotizacion_estado as Pedido['cotizacionEstado'];
+  } else if (isCot) {
+    cotizacionEstado = derivedConvertedFolio ? 'Convertida' : 'Pendiente';
+  }
+
+  return {
+    id: String(r.id),
+    folio: String(r.folio ?? ''),
+    clienteId: String(r.cliente_id ?? ''),
+    clienteNombre: String(r.cliente_nombre ?? ''),
+    tituloTrabajo: String(r.titulo_trabajo ?? ''),
+    productoId: String(r.producto_id ?? ''),
+    productoNombre: String(r.producto_nombre ?? ''),
+    tecnica: (r.tecnica as Pedido['tecnica']) || 'Sublimación',
+    cantidad: Number(r.cantidad ?? 1),
+    tallasResumen: String(r.tallas_resumen ?? ''),
+    especificaciones: String(r.especificaciones ?? ''),
+    fechaInicio: String(r.fecha_inicio ?? ''),
+    fechaEntrega: String(r.fecha_entrega ?? ''),
+    horaEntrega: String(r.hora_entrega ?? '17:00'),
+    etapa: (r.etapa as Pedido['etapa']) || 'Diseño',
+    total: Number(r.total ?? 0),
+    pagado: Number(r.pagado ?? 0),
+    disenosSubidos: Number(r.disenos_subidos ?? 0),
+    disenosRequeridos: Number(r.disenos_requeridos ?? 2),
+    disenoArchivos: Array.isArray(r.diseno_archivos) ? (r.diseno_archivos as string[]) : [],
+    sublimacionEstado: (r.sublimacion_estado as Pedido['sublimacionEstado']) || 'Por imprimir',
+    fechaImpresion: r.fecha_impresion ? String(r.fecha_impresion) : undefined,
+    impresoPor: r.impreso_por ? String(r.impreso_por) : undefined,
+    rolloPapel: String(r.rollo_papel ?? ''),
+    temperatura: String(r.temperatura ?? ''),
+    piezasCortadas: Number(r.piezas_cortadas ?? 0),
+    costuraEstado: (r.costura_estado as Pedido['costuraEstado']) || 'En espera',
+    paquetes: Number(r.paquetes ?? 0),
+    responsableCostura: String(r.responsable_costura ?? 'Por asignar'),
+    anotaciones,
+    isCotizacion: isCot,
+    cotizacionEstado,
+    pedidoFolioConvertido: r.pedido_folio_convertido ? String(r.pedido_folio_convertido) : derivedConvertedFolio,
+    pedidoIdConvertido: r.pedido_id_convertido ? String(r.pedido_id_convertido) : undefined,
+    isSample: Boolean(r.is_sample),
+  };
+};
 
 const toPagoRow = (p: Pago) => ({
   id: p.id,
@@ -365,17 +456,22 @@ export async function fetchStoreFromSupabase(
     const q = client.from(table).select('*');
     const res = excludeSamples ? await q.eq('is_sample', false) : await q;
     if (res.error) {
+      // If cotizaciones table is not created yet, don't fail, just return null
+      if (table === 'cotizaciones' && (res.error.code === 'PGRST205' || res.error.message?.includes('schema cache'))) {
+        return null;
+      }
       errors.push(`${table}: ${res.error.message}`);
       return null;
     }
     return (res.data || []) as Record<string, unknown>[];
   };
 
-  const [clientes, productos, pedidos, pagos, ventas, gastos, usuarios, configRes] =
+  const [clientes, productos, pedidos, cotizaciones, pagos, ventas, gastos, usuarios, configRes] =
     await Promise.all([
       queryTable('clientes'),
       queryTable('productos'),
       queryTable('pedidos'),
+      queryTable('cotizaciones'),
       queryTable('pagos'),
       queryTable('ventas'),
       queryTable('gastos'),
@@ -385,7 +481,16 @@ export async function fetchStoreFromSupabase(
 
   if (clientes) result.clientes = clientes.map(fromClienteRow);
   if (productos) result.productos = productos.map(fromProductoRow);
-  if (pedidos) result.pedidos = pedidos.map(fromPedidoRow);
+
+  // Combine quotes from cotizaciones table and orders from pedidos table
+  const mappedPedidos = (pedidos || []).map(fromPedidoRow);
+  const mappedCotizaciones = (cotizaciones || []).map(fromCotizacionRow);
+
+  const combinedMap = new Map<string, Pedido>();
+  mappedPedidos.forEach((p) => combinedMap.set(p.id, p));
+  mappedCotizaciones.forEach((c) => combinedMap.set(c.id, c));
+  result.pedidos = Array.from(combinedMap.values());
+
   if (pagos) result.pagos = pagos.map(fromPagoRow);
   if (ventas) result.ventas = ventas.map(fromVentaRow);
   if (gastos) result.gastos = gastos.map(fromGastoRow);
@@ -426,9 +531,16 @@ export async function pushStoreToSupabase(data: VindexStoreData): Promise<Supaba
   const errors: string[] = [];
 
   const upsertTable = async (table: string, rows: Record<string, unknown>[]) => {
-    if (rows.length === 0) return;
+    if (rows.length === 0) return true;
     const { error } = await client.from(table).upsert(rows, { onConflict: 'id' });
-    if (error) errors.push(`${table}: ${error.message}`);
+    if (error) {
+      if (table === 'cotizaciones' && (error.code === 'PGRST205' || error.message?.includes('schema cache'))) {
+        return false;
+      }
+      errors.push(`${table}: ${error.message}`);
+      return false;
+    }
+    return true;
   };
 
   const { error: cfgError } = await client
@@ -436,10 +548,24 @@ export async function pushStoreToSupabase(data: VindexStoreData): Promise<Supaba
     .upsert([toConfigRow(data.config)], { onConflict: 'id' });
   if (cfgError) errors.push(`configuracion: ${cfgError.message}`);
 
+  const cotizacionesList = data.pedidos.filter((p) => p.isCotizacion || p.folio.startsWith('C'));
+  const pedidosList = data.pedidos.filter((p) => !p.isCotizacion && !p.folio.startsWith('C'));
+
+  let cotizacionesSyncedToTable = false;
+  if (cotizacionesList.length > 0) {
+    const success = await upsertTable('cotizaciones', cotizacionesList.map(toCotizacionRow));
+    if (success) cotizacionesSyncedToTable = true;
+  }
+
+  // If cotizaciones table does not exist yet, fallback to saving quotes into pedidos with is_cotizacion: true
+  const pedidosToUpsert = cotizacionesSyncedToTable
+    ? pedidosList
+    : [...pedidosList, ...cotizacionesList];
+
   await Promise.all([
     upsertTable('clientes', data.clientes.map(toClienteRow)),
     upsertTable('productos', data.productos.map(toProductoRow)),
-    upsertTable('pedidos', data.pedidos.map(toPedidoRow)),
+    upsertTable('pedidos', pedidosToUpsert.map(toPedidoRow)),
     upsertTable('pagos', data.pagos.map(toPagoRow)),
     upsertTable('ventas', data.ventas.map(toVentaRow)),
     upsertTable('gastos', data.gastos.map(toGastoRow)),
@@ -462,8 +588,13 @@ export async function deleteRowsInSupabase(table: string, ids: string[]): Promis
   if (!client || ids.length === 0) return;
   try {
     const { error } = await client.from(table).delete().in('id', ids);
-    if (error) {
+    if (error && error.code !== 'PGRST205') {
       console.error(`[Supabase delete ${table}]`, error.message);
+    }
+    if (table === 'pedidos') {
+      await client.from('cotizaciones').delete().in('id', ids);
+    } else if (table === 'cotizaciones') {
+      await client.from('pedidos').delete().in('id', ids);
     }
   } catch (err) {
     console.error(`[Supabase delete ${table}]`, err);
@@ -522,7 +653,11 @@ export async function clearSampleRecordsInSupabase(
           : await client.from(table).delete().eq('is_sample', true);
 
       if (error) {
-        errors.push(`${table}: ${error.message}`);
+        if (table === 'cotizaciones' && (error.code === 'PGRST205' || error.message?.includes('schema cache'))) {
+          // Cotizaciones table not yet created in Supabase, ignore safely
+        } else {
+          errors.push(`${table}: ${error.message}`);
+        }
       } else {
         tablesCleared.push(table);
       }
