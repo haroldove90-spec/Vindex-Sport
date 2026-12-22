@@ -152,7 +152,7 @@ const fromProductoRow = (r: Record<string, unknown>): Producto => ({
   isSample: Boolean(r.is_sample),
 });
 
-const toPedidoRow = (p: Pedido) => ({
+export const toPedidoRow = (p: Pedido) => ({
   id: p.id,
   folio: p.folio,
   cliente_id: p.clienteId,
@@ -187,7 +187,7 @@ const toPedidoRow = (p: Pedido) => ({
   is_sample: Boolean(p.isSample),
 });
 
-const toCotizacionRow = (c: Pedido) => ({
+export const toCotizacionRow = (c: Pedido) => ({
   id: c.id,
   folio: c.folio,
   cliente_id: c.clienteId,
@@ -215,7 +215,7 @@ const toCotizacionRow = (c: Pedido) => ({
   is_sample: Boolean(c.isSample),
 });
 
-const fromCotizacionRow = (r: Record<string, unknown>): Pedido => ({
+export const fromCotizacionRow = (r: Record<string, unknown>): Pedido => ({
   id: String(r.id),
   folio: String(r.folio ?? ''),
   clienteId: String(r.cliente_id ?? ''),
@@ -251,7 +251,7 @@ const fromCotizacionRow = (r: Record<string, unknown>): Pedido => ({
   isSample: Boolean(r.is_sample),
 });
 
-const fromPedidoRow = (r: Record<string, unknown>): Pedido => {
+export const fromPedidoRow = (r: Record<string, unknown>): Pedido => {
   const isCot = Boolean(r.is_cotizacion) || String(r.folio ?? '').startsWith('C');
   const anotaciones = Array.isArray(r.anotaciones) ? (r.anotaciones as AnotacionPedido[]) : [];
   const convertedNote = anotaciones.find(

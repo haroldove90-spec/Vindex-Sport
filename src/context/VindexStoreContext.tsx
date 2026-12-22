@@ -4,8 +4,11 @@ import {
   clearSampleRecordsInSupabase,
   deleteRowsInSupabase,
   fetchStoreFromSupabase,
+  getSupabaseClient,
   isSupabaseConfigured,
   pushStoreToSupabase,
+  toCotizacionRow,
+  toPedidoRow,
   type SupabaseCleanupResult,
   type SupabaseSyncResult,
 } from '../services/supabaseService';
@@ -269,17 +272,39 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
           (remote.gastos?.length || 0) > 0;
         if (remoteHasAnyData || remote.config) {
           skipNextPushRef.current = true;
-          setData((prev) => ({
-            config: remote.config || prev.config,
-            clientes: remoteHasAnyData ? remote.clientes || [] : prev.clientes,
-            productos: remoteHasAnyData ? remote.productos || [] : prev.productos,
-            pedidos: remoteHasAnyData ? remote.pedidos || [] : prev.pedidos,
-            pagos: remoteHasAnyData ? remote.pagos || [] : prev.pagos,
-            ventas: remoteHasAnyData ? remote.ventas || [] : prev.ventas,
-            gastos: remoteHasAnyData ? remote.gastos || [] : prev.gastos,
-            usuarios:
-              remote.usuarios && remote.usuarios.length > 0 ? remote.usuarios : prev.usuarios,
-          }));
+          setData((prev) => {
+            const remotePedidos = remote.pedidos || [];
+            const mergedMap = new Map<string, Pedido>();
+            prev.pedidos.forEach((p) => mergedMap.set(p.id, p));
+            remotePedidos.forEach((p) => mergedMap.set(p.id, p));
+            const mergedPedidos = Array.from(mergedMap.values());
+
+            return {
+              config: remote.config || prev.config,
+              clientes: remoteHasAnyData ? remote.clientes || [] : prev.clientes,
+              productos: remoteHasAnyData ? remote.productos || [] : prev.productos,
+              pedidos: remoteHasAnyData ? mergedPedidos : prev.pedidos,
+              pagos: remoteHasAnyData ? remote.pagos || [] : prev.pagos,
+              ventas: remoteHasAnyData ? remote.ventas || [] : prev.ventas,
+              gastos: remoteHasAnyData ? remote.gastos || [] : prev.gastos,
+              usuarios:
+                remote.usuarios && remote.usuarios.length > 0 ? remote.usuarios : prev.usuarios,
+            };
+          });
+
+          // Si hay cotizaciones locales que aún no estaban en Supabase, enviarlas
+          const remoteIds = new Set((remote.pedidos || []).map((p) => p.id));
+          const missingQuotes = latestDataRef.current.pedidos.filter(
+            (p) => (p.isCotizacion || p.folio.startsWith('C')) && !remoteIds.has(p.id)
+          );
+          if (missingQuotes.length > 0) {
+            const client = getSupabaseClient();
+            if (client) {
+              void client
+                .from('cotizaciones')
+                .upsert(missingQuotes.map(toCotizacionRow), { onConflict: 'id' });
+            }
+          }
         } else {
           skipNextPushRef.current = false;
         }
@@ -720,6 +745,23 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       };
     });
 
+    if (isSupabaseConfigured()) {
+      void (async () => {
+        const client = getSupabaseClient();
+        if (!client) return;
+        if (isQuote) {
+          const { error } = await client
+            .from('cotizaciones')
+            .upsert([toCotizacionRow(newPed)], { onConflict: 'id' });
+          if (error && (error.code === 'PGRST205' || error.message?.includes('schema cache'))) {
+            await client.from('pedidos').upsert([toPedidoRow(newPed)], { onConflict: 'id' });
+          }
+        } else {
+          await client.from('pedidos').upsert([toPedidoRow(newPed)], { onConflict: 'id' });
+        }
+      })();
+    }
+
     return newPed;
   };
 
@@ -788,6 +830,26 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       };
     });
 
+    if (isSupabaseConfigured()) {
+      void (async () => {
+        const client = getSupabaseClient();
+        if (!client) return;
+        await client.from('pedidos').upsert([toPedidoRow(newPedido)], { onConflict: 'id' });
+        const updatedQuote: Pedido = {
+          ...targetQuote,
+          cotizacionEstado: 'Convertida',
+          pedidoFolioConvertido: newFolio,
+          pedidoIdConvertido: newPedId,
+        };
+        const { error } = await client
+          .from('cotizaciones')
+          .upsert([toCotizacionRow(updatedQuote)], { onConflict: 'id' });
+        if (error && (error.code === 'PGRST205' || error.message?.includes('schema cache'))) {
+          await client.from('pedidos').upsert([toPedidoRow(updatedQuote)], { onConflict: 'id' });
+        }
+      })();
+    }
+
     return newPedido;
   };
 
@@ -800,6 +862,26 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       }
       return { ...prev, pedidos: nextPedidos };
     });
+
+    if (isSupabaseConfigured()) {
+      void (async () => {
+        const client = getSupabaseClient();
+        if (!client) return;
+        const target = data.pedidos.find((p) => p.id === id);
+        if (!target) return;
+        const updated = { ...target, ...patch };
+        if (updated.isCotizacion || updated.folio.startsWith('C')) {
+          const { error } = await client
+            .from('cotizaciones')
+            .upsert([toCotizacionRow(updated)], { onConflict: 'id' });
+          if (error && (error.code === 'PGRST205' || error.message?.includes('schema cache'))) {
+            await client.from('pedidos').upsert([toPedidoRow(updated)], { onConflict: 'id' });
+          }
+        } else {
+          await client.from('pedidos').upsert([toPedidoRow(updated)], { onConflict: 'id' });
+        }
+      })();
+    }
   };
 
   const deletePedidos = (ids: string[]) => {
@@ -807,6 +889,7 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const idSet = new Set(ids);
     const linkedPagoIds = data.pagos.filter((pag) => idSet.has(pag.pedidoId)).map((pag) => pag.id);
     void deleteRowsInSupabase('pedidos', ids);
+    void deleteRowsInSupabase('cotizaciones', ids);
     if (linkedPagoIds.length > 0) void deleteRowsInSupabase('pagos', linkedPagoIds);
     setData((prev) => ({
       ...prev,
