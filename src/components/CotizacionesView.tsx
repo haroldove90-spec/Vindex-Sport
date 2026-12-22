@@ -10,6 +10,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Share2,
   Trash2,
   User,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ import {
   getInitials,
   getLocalTodayIso,
 } from '../utils/formatters';
+import { shareOrderViaWhatsApp } from '../utils/whatsapp';
 
 interface CotizacionesViewProps {
   onBackToPedidos: () => void;
@@ -435,6 +437,21 @@ export const CotizacionesView: React.FC<CotizacionesViewProps> = ({
                             <button
                               type="button"
                               onClick={() => {
+                                const cli = data.clientes.find(
+                                  (cliItem) =>
+                                    cliItem.id === c.clienteId ||
+                                    cliItem.nombre.toLowerCase() === c.clienteNombre.toLowerCase()
+                                );
+                                shareOrderViaWhatsApp({ order: c, cliente: cli, config: data.config });
+                              }}
+                              className="p-1.5 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                              title="Compartir cotización por WhatsApp al cliente"
+                            >
+                              <Share2 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
                                 if (c.pedidoIdConvertido && onSelectPedido) {
                                   onSelectPedido(c.pedidoIdConvertido);
                                 }
@@ -455,6 +472,21 @@ export const CotizacionesView: React.FC<CotizacionesViewProps> = ({
                           </div>
                         ) : (
                           <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const cli = data.clientes.find(
+                                  (cliItem) =>
+                                    cliItem.id === c.clienteId ||
+                                    cliItem.nombre.toLowerCase() === c.clienteNombre.toLowerCase()
+                                );
+                                shareOrderViaWhatsApp({ order: c, cliente: cli, config: data.config });
+                              }}
+                              className="p-1.5 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                              title="Compartir cotización por WhatsApp al cliente"
+                            >
+                              <Share2 className="w-4 h-4" />
+                            </button>
                             <button
                               type="button"
                               onClick={() => setConvertingQuote(c)}

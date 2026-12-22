@@ -758,6 +758,23 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
                     />
                   </div>
 
+                  {/* Especificaciones y observaciones del trabajo - SIEMPRE ACTIVO */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-bold text-neutral-700">
+                        Especificaciones y observaciones del trabajo
+                      </label>
+                      <span className="text-[10px] text-neutral-400 font-medium">Siempre activo</span>
+                    </div>
+                    <textarea
+                      rows={3}
+                      value={form.especificaciones}
+                      onChange={(e) => setForm({ ...form, especificaciones: e.target.value })}
+                      placeholder="Escribe aquí todas las especificaciones de confección, corte, tela, cuello, colores, números, nombres o notas especiales..."
+                      className="w-full px-3.5 py-2.5 rounded-2xl border border-neutral-300 text-xs font-medium text-[#282829] placeholder:text-neutral-400 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 bg-white shadow-2xs resize-y"
+                    />
+                  </div>
+
                   {/* Acceso rápido a relación Cocktail-Palmas */}
                   <div className="p-2.5 bg-blue-50/70 rounded-2xl border border-blue-200 flex items-center justify-between text-xs">
                     <span className="text-blue-900 font-semibold">¿Usar relación Cocktail-Palmas 2027?</span>

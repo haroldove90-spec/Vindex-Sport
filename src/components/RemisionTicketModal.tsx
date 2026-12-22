@@ -1,5 +1,6 @@
 import React from 'react';
-import { Calendar, CheckCircle2, Clock, Printer, X } from 'lucide-react';
+import { Calendar, CheckCircle2, Clock, Printer, Share2, X } from 'lucide-react';
+import { useVindexStore } from '../context/VindexStoreContext';
 import { VINDEX_LOGO_FALLBACK, VINDEX_LOGO_URL } from '../data/seedData';
 import type { BusinessConfig, Pago, Pedido } from '../types/vindex';
 import {
@@ -8,6 +9,7 @@ import {
   formatDayAndDate,
   formatShortDate,
 } from '../utils/formatters';
+import { shareOrderViaWhatsApp } from '../utils/whatsapp';
 
 interface RemisionTicketModalProps {
   order: Pedido | null;
@@ -22,7 +24,12 @@ export const RemisionTicketModal: React.FC<RemisionTicketModalProps> = ({
   pagos = [],
   onClose,
 }) => {
+  const { data } = useVindexStore();
   if (!order) return null;
+
+  const cliente = data.clientes.find(
+    (c) => c.id === order.clienteId || c.nombre.toLowerCase() === order.clienteNombre.toLowerCase()
+  );
 
   const saldo = Math.max(0, order.total - order.pagado);
   const orderPagos = pagos
@@ -225,14 +232,25 @@ export const RemisionTicketModal: React.FC<RemisionTicketModalProps> = ({
           >
             Cerrar
           </button>
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="min-h-[40px] px-5 py-2 rounded-xl bg-[#282829] hover:bg-black text-white text-xs font-semibold flex items-center gap-2 cursor-pointer shadow-xs"
-          >
-            <Printer className="w-4 h-4" />
-            <span>Imprimir remisión</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => shareOrderViaWhatsApp({ order, cliente, config })}
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-2 cursor-pointer shadow-xs transition-colors"
+              title="Compartir comprobante por WhatsApp al cliente registrado"
+            >
+              <Share2 className="w-4 h-4" />
+              <span>Enviar WhatsApp</span>
+            </button>
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="min-h-[40px] px-5 py-2 rounded-xl bg-[#282829] hover:bg-black text-white text-xs font-semibold flex items-center gap-2 cursor-pointer shadow-xs"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Imprimir remisión</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

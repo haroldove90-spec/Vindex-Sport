@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Banknote,
   BarChart3,
@@ -9,8 +9,10 @@ import {
   Image as ImageIcon,
   Layers,
   Loader2,
+  Pencil,
   Plus,
   Printer,
+  Share2,
   Trash2,
   UploadCloud,
   X,
@@ -27,6 +29,7 @@ import {
   formatDayAndDate,
   formatShortDate,
 } from '../utils/formatters';
+import { shareOrderViaWhatsApp } from '../utils/whatsapp';
 
 const STAGES: EtapaPedido[] = [
   'Diseño',
@@ -60,6 +63,8 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
   const [cobroEntregar, setCobroEntregar] = useState<boolean>(true);
   const [showMetricas, setShowMetricas] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [isEditingSpecs, setIsEditingSpecs] = useState(false);
+  const [specsInput, setSpecsInput] = useState('');
   const [orderUploadProgress, setOrderUploadProgress] = useState<{
     name: string;
     size: string;
@@ -67,6 +72,19 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
     status: 'uploading' | 'completed';
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (order) {
+      setSpecsInput(order.especificaciones || '');
+      setIsEditingSpecs(false);
+    }
+  }, [order?.id, order?.especificaciones]);
+
+  const handleSaveSpecs = () => {
+    if (!order) return;
+    updatePedido(order.id, { especificaciones: specsInput.trim() });
+    setIsEditingSpecs(false);
+  };
 
   const handleAttachImage = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!order || !e.target.files || e.target.files.length === 0) return;
@@ -184,6 +202,22 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
               </h3>
             </div>
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const cli = data.clientes.find(
+                    (c) =>
+                      c.id === order.clienteId ||
+                      c.nombre.toLowerCase() === order.clienteNombre.toLowerCase()
+                  );
+                  shareOrderViaWhatsApp({ order, cliente: cli, config: data.config });
+                }}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-bold text-emerald-800 flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
+                title="Compartir comprobante por WhatsApp al cliente registrado"
+              >
+                <Share2 className="w-3.5 h-3.5 text-emerald-600" />
+                <span className="hidden sm:inline">WhatsApp</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setRemisionOpen(true)}
@@ -545,11 +579,56 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
               )}
             </div>
 
-            <div>
-              <div className="text-xs font-semibold text-neutral-500 mb-1">Especificaciones</div>
-              <p className="text-xs text-neutral-700 leading-relaxed bg-[#F6F7F9] p-3 rounded-xl">
-                {order.especificaciones || 'Sin observaciones adicionales.'}
-              </p>
+            <div className="bg-[#F6F7F9] p-3.5 rounded-2xl border border-neutral-200/80 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-neutral-600 uppercase tracking-wider text-[11px]">
+                  Especificaciones del trabajo
+                </span>
+                {!isEditingSpecs ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingSpecs(true)}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-2 py-0.5 rounded-lg cursor-pointer transition-colors"
+                  >
+                    <Pencil className="w-3 h-3" />
+                    <span>Editar especificaciones</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSpecsInput(order.especificaciones || '');
+                        setIsEditingSpecs(false);
+                      }}
+                      className="text-[11px] font-medium text-neutral-500 hover:text-neutral-700 px-2 py-0.5 rounded cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveSpecs}
+                      className="text-[11px] font-bold text-white bg-rose-600 hover:bg-rose-700 px-2.5 py-0.5 rounded-lg cursor-pointer shadow-2xs"
+                    >
+                      Guardar
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {isEditingSpecs ? (
+                <textarea
+                  rows={3}
+                  value={specsInput}
+                  onChange={(e) => setSpecsInput(e.target.value)}
+                  placeholder="Escribe las especificaciones detalladas..."
+                  className="w-full p-2.5 rounded-xl border border-neutral-300 bg-white text-xs font-medium text-[#282829] focus:outline-none focus:border-rose-500 shadow-2xs"
+                />
+              ) : (
+                <p className="text-xs text-neutral-700 leading-relaxed whitespace-pre-wrap">
+                  {order.especificaciones || 'Sin observaciones adicionales.'}
+                </p>
+              )}
             </div>
 
             <div>
@@ -595,6 +674,22 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
               <span />
             )}
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const cli = data.clientes.find(
+                    (c) =>
+                      c.id === order.clienteId ||
+                      c.nombre.toLowerCase() === order.clienteNombre.toLowerCase()
+                  );
+                  shareOrderViaWhatsApp({ order, cliente: cli, config: data.config });
+                }}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
+                title="Compartir comprobante por WhatsApp al cliente registrado"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Enviar WhatsApp</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setRemisionOpen(true)}
