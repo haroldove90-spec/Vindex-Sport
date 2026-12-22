@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { ArrowLeftRight, Banknote, Calendar as CalendarIcon, Check, Clock, X } from 'lucide-react';
+import { ArrowLeftRight, Banknote, Calendar as CalendarIcon, Check, Clock, CreditCard, DollarSign, X } from 'lucide-react';
 import { useVindexStore } from '../context/VindexStoreContext';
-import type { Pedido } from '../types/vindex';
+import type { Pago, Pedido } from '../types/vindex';
 import { formatCurrency, formatShortDate, getInitials, getLocalTodayIso } from '../utils/formatters';
 
 interface ConvertirCotizacionModalProps {
@@ -23,12 +23,15 @@ export const ConvertirCotizacionModal: React.FC<ConvertirCotizacionModalProps> =
   const [fechaPedido, setFechaPedido] = useState(today);
   const [fechaEntrega, setFechaEntrega] = useState(quote?.fechaEntrega || today);
   const [horaEntrega, setHoraEntrega] = useState(quote?.horaEntrega || '17:00');
+  const [anticipo, setAnticipo] = useState<number | ''>(
+    quote ? Math.round(quote.total * 0.5) : 0
+  );
+  const [metodoAnticipo, setMetodoAnticipo] = useState<Pago['metodo']>('Efectivo');
 
-  // Reset dates when quote changes
+  // Reset fields when quote changes
   React.useEffect(() => {
     if (quote) {
       setFechaPedido(today);
-      // If quote delivery is in the past, offer a date 5 days from today
       if (quote.fechaEntrega && quote.fechaEntrega < today) {
         const nextDate = new Date();
         nextDate.setDate(nextDate.getDate() + 5);
@@ -40,12 +43,16 @@ export const ConvertirCotizacionModal: React.FC<ConvertirCotizacionModalProps> =
         setFechaEntrega(quote.fechaEntrega || today);
       }
       setHoraEntrega(quote.horaEntrega || '17:00');
+      setAnticipo(Math.round(quote.total * 0.5));
+      setMetodoAnticipo('Efectivo');
     }
   }, [quote, today]);
 
   if (!open || !quote) return null;
 
   const isPastDelivery = quote.fechaEntrega && quote.fechaEntrega < today;
+  const parsedAnticipo = Number(anticipo) || 0;
+  const saldoResultante = Math.max(0, quote.total - parsedAnticipo);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,6 +62,8 @@ export const ConvertirCotizacionModal: React.FC<ConvertirCotizacionModalProps> =
       fechaPedido,
       fechaEntrega,
       horaEntrega: horaEntrega || '17:00',
+      anticipo: parsedAnticipo,
+      metodoAnticipo,
     });
 
     if (created) {
@@ -66,8 +75,8 @@ export const ConvertirCotizacionModal: React.FC<ConvertirCotizacionModalProps> =
   const initials = getInitials(quote.clienteNombre || 'Cliente');
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-      <div className="w-full max-w-md bg-white rounded-3xl border border-neutral-200 shadow-2xl overflow-hidden flex flex-col relative animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
+      <div className="w-full max-w-lg bg-white rounded-3xl border border-neutral-200 shadow-2xl overflow-hidden flex flex-col relative animate-in fade-in zoom-in-95 duration-150 my-auto max-h-[92vh]">
         {/* Close button */}
         <button
           type="button"
@@ -77,11 +86,11 @@ export const ConvertirCotizacionModal: React.FC<ConvertirCotizacionModalProps> =
           <X className="w-5 h-5 text-rose-500" />
         </button>
 
-        <form onSubmit={handleSubmit} className="p-6 sm:p-7 space-y-5">
+        <form onSubmit={handleSubmit} className="p-6 sm:p-7 space-y-4 overflow-y-auto">
           {/* Top Green Icon */}
-          <div className="flex justify-center pt-2">
-            <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shadow-xs">
-              <ArrowLeftRight className="w-7 h-7" />
+          <div className="flex justify-center pt-1">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shadow-xs">
+              <ArrowLeftRight className="w-6 h-6" />
             </div>
           </div>
 
@@ -91,7 +100,7 @@ export const ConvertirCotizacionModal: React.FC<ConvertirCotizacionModalProps> =
               ¿Convertir {quote.folio} en pedido?
             </h3>
             <p className="text-xs text-neutral-500">
-              El cliente confirmó: pasará al calendario de Pedidos.
+              Registra las fechas y define si el cliente dio anticipo o liquidó el total.
             </p>
           </div>
 
@@ -107,7 +116,7 @@ export const ConvertirCotizacionModal: React.FC<ConvertirCotizacionModalProps> =
                   <span className="truncate">{quote.clienteNombre}</span>
                 </div>
                 <div className="text-xs text-neutral-500 truncate uppercase">
-                  {quote.tituloTrabajo || quote.productoNombre}
+                  {quote.tituloTrabajo || quote.productoNombre} ({quote.cantidad} pzs)
                 </div>
               </div>
             </div>
@@ -121,37 +130,33 @@ export const ConvertirCotizacionModal: React.FC<ConvertirCotizacionModalProps> =
             </div>
           </div>
 
-          {/* Form Fields */}
-          <div className="space-y-4 text-xs">
+          {/* Dates Fields */}
+          <div className="space-y-3 text-xs">
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block font-semibold text-neutral-700 mb-1.5">
                   Fecha de pedido <span className="text-rose-500">*</span>
                 </label>
-                <div className="relative">
-                  <input
-                    required
-                    type="date"
-                    value={fechaPedido}
-                    onChange={(e) => setFechaPedido(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-neutral-300 text-xs font-semibold text-[#282829] focus:outline-none focus:border-emerald-600 bg-white"
-                  />
-                </div>
+                <input
+                  required
+                  type="date"
+                  value={fechaPedido}
+                  onChange={(e) => setFechaPedido(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-neutral-300 text-xs font-semibold text-[#282829] focus:outline-none focus:border-emerald-600 bg-white"
+                />
               </div>
 
               <div>
                 <label className="block font-semibold text-neutral-700 mb-1.5">
                   Fecha de entrega <span className="text-rose-500">*</span>
                 </label>
-                <div className="relative">
-                  <input
-                    required
-                    type="date"
-                    value={fechaEntrega}
-                    onChange={(e) => setFechaEntrega(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-amber-300 bg-amber-50/20 text-xs font-semibold text-[#282829] focus:outline-none focus:border-emerald-600"
-                  />
-                </div>
+                <input
+                  required
+                  type="date"
+                  value={fechaEntrega}
+                  onChange={(e) => setFechaEntrega(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-amber-300 bg-amber-50/20 text-xs font-semibold text-[#282829] focus:outline-none focus:border-emerald-600"
+                />
               </div>
             </div>
 
@@ -169,9 +174,6 @@ export const ConvertirCotizacionModal: React.FC<ConvertirCotizacionModalProps> =
                   className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-neutral-300 text-xs font-semibold text-[#282829] focus:outline-none focus:border-emerald-600 bg-white"
                 />
               </div>
-              <p className="text-[11px] text-neutral-400 mt-1">
-                Si la dejas vacía, será a las <strong>5:00 PM</strong>.
-              </p>
             </div>
 
             {/* Warning if original quote date is past */}
@@ -180,15 +182,117 @@ export const ConvertirCotizacionModal: React.FC<ConvertirCotizacionModalProps> =
                 <CalendarIcon className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <span>
                   La entrega de la cotización ({formatShortDate(quote.fechaEntrega)}) ya pasó.
-                  Elige la nueva fecha.
+                  Se ajustó a una nueva fecha estimada.
                 </span>
               </div>
             )}
 
-            {/* Hint notice */}
-            <div className="flex items-center justify-center gap-2 text-xs font-medium text-emerald-700 pt-1">
-              <Banknote className="w-4 h-4 text-emerald-600" />
-              <span>Después podrás registrar el anticipo.</span>
+            {/* SECTION: ANTICIPO Y PAGO matching user request */}
+            <div className="p-4 rounded-2xl bg-emerald-50/40 border border-emerald-200/80 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[#282829] text-xs flex items-center gap-1.5">
+                  <Banknote className="w-4 h-4 text-emerald-600" />
+                  <span>Anticipo o liquidación del pedido</span>
+                </span>
+                <span className="text-[11px] font-semibold text-emerald-800">
+                  Total: {formatCurrency(quote.total)}
+                </span>
+              </div>
+
+              {/* Fast buttons */}
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAnticipo(0)}
+                  className={`py-1.5 px-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                    anticipo === 0
+                      ? 'bg-neutral-800 text-white border-neutral-800 shadow-2xs'
+                      : 'bg-white text-neutral-700 border-neutral-200 hover:bg-neutral-50'
+                  }`}
+                >
+                  Sin anticipo ($0)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAnticipo(Math.round(quote.total * 0.5))}
+                  className={`py-1.5 px-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                    anticipo === Math.round(quote.total * 0.5)
+                      ? 'bg-rose-600 text-white border-rose-600 shadow-2xs'
+                      : 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50'
+                  }`}
+                >
+                  50% ({formatCurrency(quote.total * 0.5)})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAnticipo(quote.total)}
+                  className={`py-1.5 px-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                    anticipo === quote.total
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                      : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'
+                  }`}
+                >
+                  100% Liquidado
+                </button>
+              </div>
+
+              {/* Custom input */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                    Monto de anticipo (MXN)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={quote.total}
+                    step={10}
+                    placeholder="0"
+                    value={anticipo === 0 ? '' : anticipo}
+                    onFocus={(e) => {
+                      e.target.select();
+                      if (anticipo === 0) setAnticipo('');
+                    }}
+                    onBlur={() => {
+                      if (anticipo === '' || Number.isNaN(Number(anticipo))) {
+                        setAnticipo(0);
+                      }
+                    }}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAnticipo(val === '' ? '' : Number(val));
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-neutral-300 text-xs font-mono-num font-bold bg-white focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-neutral-600 mb-1">
+                    Método de pago
+                  </label>
+                  <select
+                    value={metodoAnticipo}
+                    onChange={(e) => setMetodoAnticipo(e.target.value as Pago['metodo'])}
+                    className="w-full px-3 py-2 rounded-xl border border-neutral-300 text-xs font-semibold bg-white focus:outline-none focus:border-emerald-600"
+                  >
+                    <option value="Efectivo">Efectivo</option>
+                    <option value="Transferencia">Transferencia</option>
+                    <option value="Tarjeta">Tarjeta de débito / crédito</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Balance Result Box */}
+              <div className="p-2.5 rounded-xl bg-white border border-neutral-200 flex items-center justify-between text-xs">
+                <span className="text-neutral-500 font-medium">Saldo pendiente resultante:</span>
+                <span className="font-mono-num font-bold text-sm text-[#282829]">
+                  {saldoResultante > 0 ? (
+                    <span className="text-rose-600">{formatCurrency(saldoResultante)} MXN</span>
+                  ) : (
+                    <span className="text-emerald-700">LIQUIDADO (100%)</span>
+                  )}
+                </span>
+              </div>
             </div>
           </div>
 
@@ -206,7 +310,7 @@ export const ConvertirCotizacionModal: React.FC<ConvertirCotizacionModalProps> =
               className="py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm"
             >
               <Check className="w-4 h-4" />
-              <span>Sí, convertir</span>
+              <span>Confirmar y convertir</span>
             </button>
           </div>
         </form>

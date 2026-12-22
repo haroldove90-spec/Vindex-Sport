@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ExternalLink,
   Eye,
+  FileDown,
   Image as ImageIcon,
   Layers,
   Loader2,
@@ -28,7 +29,9 @@ import {
   formatDateTime,
   formatDayAndDate,
   formatShortDate,
+  getLocalTodayIso,
 } from '../utils/formatters';
+import { exportOrderPDF } from '../utils/pdfGenerator';
 import { shareOrderViaWhatsApp } from '../utils/whatsapp';
 
 const STAGES: EtapaPedido[] = [
@@ -50,17 +53,23 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
   const {
     data,
     activeRole,
+    activeAuthorName,
     cambiarEtapaPedido,
     deletePedido,
     liquidarYEntregarPedido,
     updatePedido,
+    addPago,
+    deletePago,
   } = useVindexStore();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [remisionOpen, setRemisionOpen] = useState(false);
   const [showCobroForm, setShowCobroForm] = useState(false);
   const [cobroMonto, setCobroMonto] = useState<number | ''>(0);
   const [cobroMetodo, setCobroMetodo] = useState<Pago['metodo']>('Efectivo');
+  const [cobroTipo, setCobroTipo] = useState<Pago['tipo']>('Abono');
+  const [cobroFecha, setCobroFecha] = useState<string>(getLocalTodayIso());
   const [cobroEntregar, setCobroEntregar] = useState<boolean>(true);
+  const [pagoToDelete, setPagoToDelete] = useState<Pago | null>(null);
   const [showMetricas, setShowMetricas] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [isEditingSpecs, setIsEditingSpecs] = useState(false);
@@ -172,18 +181,39 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
   const canEditStage = !isClient;
   const saldo = Math.max(0, order.total - order.pagado);
 
-  const handleOpenCobro = (montoInicial: number) => {
+  const handleOpenCobro = (montoInicial: number, tipo: Pago['tipo'] = 'Abono') => {
     setCobroMonto(montoInicial);
     setCobroMetodo('Efectivo');
-    setCobroEntregar(montoInicial >= saldo);
+    setCobroTipo(tipo);
+    setCobroFecha(getLocalTodayIso());
+    setCobroEntregar(montoInicial >= saldo && saldo > 0);
     setShowCobroForm(true);
   };
 
   const handleConfirmCobro = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!order) return;
     const parsedMonto = Number(cobroMonto) || 0;
     if (parsedMonto <= 0 && !cobroEntregar) return;
-    liquidarYEntregarPedido(order.id, parsedMonto, cobroMetodo, cobroEntregar);
+
+    if (cobroEntregar && parsedMonto >= saldo) {
+      liquidarYEntregarPedido(order.id, parsedMonto, cobroMetodo, true);
+    } else {
+      addPago({
+        pedidoId: order.id,
+        folio: `AB-${Date.now().toString().slice(-4)}`,
+        clienteNombre: order.clienteNombre,
+        trabajo: order.tituloTrabajo || order.productoNombre,
+        tipo: cobroTipo,
+        metodo: cobroMetodo,
+        monto: parsedMonto,
+        fecha: cobroFecha || getLocalTodayIso(),
+        registradoPor: activeAuthorName || 'admin',
+      });
+      if (cobroEntregar) {
+        cambiarEtapaPedido(order.id, 'Entregado');
+      }
+    }
     setShowCobroForm(false);
   };
 
@@ -201,7 +231,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                 {order.tituloTrabajo}
               </h3>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -218,15 +248,27 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                 <Share2 className="w-3.5 h-3.5 text-emerald-600" />
                 <span className="hidden sm:inline">WhatsApp</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => exportOrderPDF(order, { config: data.config, pagos: data.pagos })}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
+                title="Descargar comprobante en documento PDF"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Descargar PDF</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setRemisionOpen(true)}
                 className="min-h-[36px] px-3 py-1.5 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-xs font-semibold text-[#282829] flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                title="Ver o imprimir remisión"
+                title="Ver e imprimir ticket de comprobante"
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Imprimir remisión</span>
+                <span className="hidden sm:inline">Ver comprobante</span>
               </button>
+
               <button
                 type="button"
                 onClick={onClose}
@@ -308,11 +350,11 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                   <div>
                     <div className="text-xs font-bold text-[#282829] flex items-center gap-1.5">
                       <Banknote className="w-4 h-4 text-emerald-700" />
-                      <span>Cobro de saldo y Entrega de pedido</span>
+                      <span>Gestión de anticipos, abonos y cobro de saldo</span>
                     </div>
                     <div className="text-[11px] text-neutral-500 mt-0.5">
                       {saldo > 0
-                        ? `Saldo por cobrar: ${formatCurrency(saldo)} · Registra abono o liquidación directa.`
+                        ? `Saldo por cobrar: ${formatCurrency(saldo)} · Registra abonos parciales, anticipo o liquidación.`
                         : order.etapa === 'Entregado'
                           ? 'Pedido completamente liquidado y entregado al cliente.'
                           : 'Pedido liquidado al 100%. Listo para entregar en mostrador.'}
@@ -323,20 +365,29 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                     {saldo > 0 && (
                       <button
                         type="button"
-                        onClick={() => handleOpenCobro(saldo)}
+                        onClick={() => handleOpenCobro(saldo, 'Liquidación')}
                         className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
                       >
                         <Banknote className="w-3.5 h-3.5" />
-                        <span>Liquidar y entregar ({formatCurrency(saldo)})</span>
+                        <span>Liquidar total ({formatCurrency(saldo)})</span>
                       </button>
                     )}
                     {saldo > 0 && (
                       <button
                         type="button"
-                        onClick={() => handleOpenCobro(Math.min(500, saldo))}
+                        onClick={() => handleOpenCobro(Math.min(500, saldo), order.pagado === 0 ? 'Anticipo' : 'Abono')}
                         className="px-3 py-2 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-[#282829] text-xs font-semibold cursor-pointer"
                       >
-                        Registrar abono
+                        {order.pagado === 0 ? '+ Registrar anticipo' : '+ Registrar abono'}
+                      </button>
+                    )}
+                    {saldo === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenCobro(100, 'Abono')}
+                        className="px-3 py-1.5 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-[#282829] text-xs font-medium cursor-pointer"
+                      >
+                        + Registrar pago adicional
                       </button>
                     )}
                     {saldo === 0 && order.etapa !== 'Entregado' && (
@@ -356,11 +407,12 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                 {showCobroForm && (
                   <form
                     onSubmit={handleConfirmCobro}
-                    className="p-3.5 bg-[#F6F7F9] rounded-xl border border-neutral-200 space-y-3 pt-3"
+                    className="p-4 bg-[#F8F9FA] rounded-2xl border border-neutral-200 space-y-3 pt-3 shadow-2xs"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-[#282829]">
-                        Registrar cobro para remisión {order.folio}
+                      <span className="text-xs font-bold text-[#282829] flex items-center gap-1.5">
+                        <Banknote className="w-4 h-4 text-emerald-600" />
+                        <span>Registrar pago / abono para remisión {order.folio}</span>
                       </span>
                       <button
                         type="button"
@@ -371,7 +423,62 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    {/* Quick Preset Buttons */}
+                    {saldo > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        <span className="text-[11px] font-semibold text-neutral-500 mr-1">Rápido:</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCobroMonto(Math.round(saldo * 0.5));
+                            setCobroTipo('Abono');
+                            setCobroEntregar(false);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-white border border-neutral-200 hover:border-neutral-300 text-[11px] font-semibold text-neutral-700 cursor-pointer"
+                        >
+                          50% ({formatCurrency(Math.round(saldo * 0.5))})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCobroMonto(saldo);
+                            setCobroTipo('Liquidación');
+                            setCobroEntregar(true);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-[11px] font-bold text-emerald-800 cursor-pointer"
+                        >
+                          100% Liquidar ({formatCurrency(saldo)})
+                        </button>
+                        {saldo > 200 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCobroMonto(200);
+                              setCobroTipo('Abono');
+                              setCobroEntregar(false);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-white border border-neutral-200 text-[11px] font-medium text-neutral-600 cursor-pointer"
+                          >
+                            $200
+                          </button>
+                        )}
+                        {saldo > 500 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCobroMonto(500);
+                              setCobroTipo('Abono');
+                              setCobroEntregar(false);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-white border border-neutral-200 text-[11px] font-medium text-neutral-600 cursor-pointer"
+                          >
+                            $500
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                       <div>
                         <label className="block text-neutral-600 font-semibold mb-1">
                           Monto a cobrar (MXN)
@@ -379,7 +486,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                         <input
                           type="number"
                           min={1}
-                          max={saldo}
+                          max={Math.max(saldo, 999999)}
                           placeholder="0.00"
                           value={cobroMonto === 0 ? '' : cobroMonto}
                           onFocus={(e) => {
@@ -393,11 +500,26 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                             const val = e.target.value;
                             setCobroMonto(val === '' ? '' : Number(val));
                           }}
-                          className="w-full px-3 py-2 rounded-lg bg-white border border-neutral-200 text-sm font-mono-num font-bold"
+                          className="w-full px-3 py-2 rounded-xl bg-white border border-neutral-300 text-sm font-mono-num font-bold focus:outline-none focus:border-emerald-600"
                         />
                         <span className="text-[10px] text-neutral-400 block mt-0.5">
-                          Saldo total: {formatCurrency(saldo)}
+                          Saldo restante actual: {formatCurrency(saldo)}
                         </span>
+                      </div>
+
+                      <div>
+                        <label className="block text-neutral-600 font-semibold mb-1">
+                          Tipo de pago
+                        </label>
+                        <select
+                          value={cobroTipo}
+                          onChange={(e) => setCobroTipo(e.target.value as Pago['tipo'])}
+                          className="w-full px-3 py-2 rounded-xl bg-white border border-neutral-300 text-xs font-semibold focus:outline-none focus:border-emerald-600"
+                        >
+                          <option value="Abono">Abono a cuenta</option>
+                          <option value="Anticipo">Anticipo</option>
+                          <option value="Liquidación">Liquidación total</option>
+                        </select>
                       </div>
 
                       <div>
@@ -407,16 +529,16 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                         <select
                           value={cobroMetodo}
                           onChange={(e) => setCobroMetodo(e.target.value as Pago['metodo'])}
-                          className="w-full px-3 py-2 rounded-lg bg-white border border-neutral-200 text-xs font-medium"
+                          className="w-full px-3 py-2 rounded-xl bg-white border border-neutral-300 text-xs font-semibold focus:outline-none focus:border-emerald-600"
                         >
                           <option value="Efectivo">Efectivo</option>
                           <option value="Transferencia">Transferencia</option>
-                          <option value="Tarjeta">Tarjeta</option>
+                          <option value="Tarjeta">Tarjeta de débito / crédito</option>
                         </select>
                       </div>
                     </div>
 
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 border-t border-neutral-200/60">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-neutral-200/60">
                       <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#282829] cursor-pointer select-none">
                         <input
                           type="checkbox"
@@ -427,12 +549,21 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                         <span>Marcar pedido como Entregado al cliente</span>
                       </label>
 
-                      <button
-                        type="submit"
-                        className="px-4 py-2 rounded-xl bg-[#282829] hover:bg-black text-white text-xs font-bold cursor-pointer"
-                      >
-                        Confirmar cobro ({formatCurrency(Number(cobroMonto) || 0)})
-                      </button>
+                      <div className="flex items-center gap-2 justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setShowCobroForm(false)}
+                          className="px-3.5 py-2 rounded-xl border border-neutral-200 bg-white text-xs font-semibold text-neutral-600 hover:bg-neutral-50 cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="submit"
+                          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer shadow-xs transition-colors"
+                        >
+                          Confirmar pago ({formatCurrency(Number(cobroMonto) || 0)})
+                        </button>
+                      </div>
                     </div>
                   </form>
                 )}
@@ -440,38 +571,64 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
             )}
 
             {/* Past Payment Breakdown */}
-            {orderPagos.length > 0 && (
-              <div>
-                <div className="text-xs font-semibold text-neutral-500 mb-1.5 flex items-center justify-between">
-                  <span>Historial de abonos y pagos registrados</span>
-                  <span className="font-mono-num font-bold text-emerald-700">
-                    Total pagado: {formatCurrency(order.pagado)}
-                  </span>
-                </div>
+            <div>
+              <div className="text-xs font-semibold text-neutral-500 mb-1.5 flex items-center justify-between">
+                <span>Historial de pagos y abonos registrados ({orderPagos.length})</span>
+                <span className="font-mono-num font-bold text-emerald-700">
+                  Total pagado: {formatCurrency(order.pagado)}
+                </span>
+              </div>
+              {orderPagos.length > 0 ? (
                 <div className="bg-[#F6F7F9] rounded-xl border border-neutral-200 divide-y divide-neutral-200/70 overflow-hidden text-xs">
                   {orderPagos.map((p: Pago) => (
                     <div
                       key={p.id}
-                      className="px-3.5 py-2 flex items-center justify-between text-neutral-700 font-mono-num"
+                      className="px-3.5 py-2.5 flex items-center justify-between text-neutral-700 font-mono-num hover:bg-neutral-100/60 transition-colors"
                     >
-                      <div className="min-w-0">
-                        <span className="font-semibold text-[#282829]">{p.tipo}</span>
-                        <span className="text-neutral-400 mx-1.5">·</span>
-                        <span>{formatShortDate(p.fecha)}</span>
-                        <span className="text-neutral-400 mx-1.5">·</span>
-                        <span className="text-neutral-500">{p.metodo}</span>
+                      <div className="min-w-0 flex items-center gap-2">
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                            p.tipo === 'Liquidación'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : p.tipo === 'Anticipo'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-blue-100 text-blue-800'
+                          }`}
+                        >
+                          {p.tipo}
+                        </span>
+                        <span className="text-xs text-[#282829] font-medium">{formatShortDate(p.fecha)}</span>
+                        <span className="text-neutral-400">·</span>
+                        <span className="text-xs text-neutral-600 font-semibold">{p.metodo}</span>
                         {p.registradoPor && (
-                          <span className="text-neutral-400 text-[11px] ml-1">
-                            ({p.registradoPor})
+                          <span className="text-neutral-400 text-[10px] hidden sm:inline">
+                            por {p.registradoPor}
                           </span>
                         )}
                       </div>
-                      <div className="font-bold text-emerald-700">+{formatCurrency(p.monto)}</div>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <span className="font-bold text-emerald-700 text-xs">+{formatCurrency(p.monto)}</span>
+                        {canEditStage && (
+                          <button
+                            type="button"
+                            onClick={() => setPagoToDelete(p)}
+                            className="p-1 rounded text-neutral-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition-colors"
+                            title="Eliminar este abono y recalcular saldo"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
-              </div>
-            )}
+              ) : (
+                <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200 text-xs text-neutral-500 flex items-center justify-between">
+                  <span>No se han registrado abonos previos para este pedido.</span>
+                  <span className="font-mono-num font-bold text-rose-600">Saldo pendiente: {formatCurrency(saldo)}</span>
+                </div>
+              )}
+            </div>
 
             {/* Uploaded Design Files / Links / Images */}
             <div className="space-y-2">
@@ -692,11 +849,12 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
               </button>
               <button
                 type="button"
-                onClick={() => setRemisionOpen(true)}
-                className="px-3.5 py-2 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-100 text-xs font-semibold text-[#282829] flex items-center gap-1.5 cursor-pointer"
+                onClick={() => exportOrderPDF(order, { config: data.config, pagos: data.pagos })}
+                className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
+                title="Descargar comprobante en documento PDF"
               >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Comprobante</span>
+                <FileDown className="w-3.5 h-3.5" />
+                <span>Descargar PDF</span>
               </button>
               <button
                 type="button"
@@ -734,6 +892,17 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
           onClose();
         }}
         onClose={() => setConfirmDelete(false)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pagoToDelete)}
+        title="Eliminar abono / pago"
+        description={`¿Deseas eliminar el registro de pago de ${pagoToDelete ? formatCurrency(pagoToDelete.monto) : ''} (${pagoToDelete?.metodo})? El saldo del pedido se actualizará automáticamente.`}
+        onConfirm={() => {
+          if (pagoToDelete) deletePago(pagoToDelete.id);
+          setPagoToDelete(null);
+        }}
+        onClose={() => setPagoToDelete(null)}
       />
 
       {/* Lightbox Modal */}

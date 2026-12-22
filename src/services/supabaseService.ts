@@ -306,7 +306,7 @@ export const fromPedidoRow = (r: Record<string, unknown>): Pedido => {
   };
 };
 
-const toPagoRow = (p: Pago) => ({
+export const toPagoRow = (p: Pago) => ({
   id: p.id,
   fecha: p.fecha,
   pedido_id: p.pedidoId,

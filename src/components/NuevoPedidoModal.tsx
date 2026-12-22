@@ -1027,25 +1027,37 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
                     }}
                     className="w-full px-3.5 py-2.5 rounded-2xl border border-neutral-300 text-sm font-mono-num font-bold text-[#282829]"
                   />
-                  <div className="flex items-center gap-2 mt-2">
+                  <div className="grid grid-cols-3 gap-2 mt-2">
                     <button
                       type="button"
                       onClick={() => setForm({ ...form, anticipo: 0 })}
-                      className="px-2.5 py-1 rounded-lg bg-neutral-100 text-xs font-semibold text-neutral-700 hover:bg-neutral-200"
+                      className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                        form.anticipo === 0 || form.anticipo === ''
+                          ? 'bg-neutral-800 text-white border-neutral-800 shadow-2xs'
+                          : 'bg-white text-neutral-700 border-neutral-200 hover:bg-neutral-50'
+                      }`}
                     >
-                      Sin anticipo
+                      Sin anticipo ($0)
                     </button>
                     <button
                       type="button"
                       onClick={() => setForm({ ...form, anticipo: Math.round(totalCalculado * 0.5) })}
-                      className="px-2.5 py-1 rounded-lg bg-rose-50 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                      className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                        Number(form.anticipo) === Math.round(totalCalculado * 0.5)
+                          ? 'bg-rose-600 text-white border-rose-600 shadow-2xs'
+                          : 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50'
+                      }`}
                     >
                       50% ({formatCurrency(totalCalculado * 0.5)})
                     </button>
                     <button
                       type="button"
                       onClick={() => setForm({ ...form, anticipo: totalCalculado })}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-50 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                      className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                        Number(form.anticipo) === totalCalculado && totalCalculado > 0
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                          : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'
+                      }`}
                     >
                       100% Liquidado
                     </button>
@@ -1126,7 +1138,7 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
               }}
               className="px-5 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-2 cursor-pointer shadow-xs transition-colors"
             >
-              <span>{step === 1 ? 'Agregar pedido' : 'Confirmar y guardar pedido'}</span>
+              <span>{step === 1 ? 'Siguiente: Anticipo o Liquidación' : 'Confirmar y guardar pedido'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>

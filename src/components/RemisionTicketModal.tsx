@@ -1,5 +1,5 @@
 import React from 'react';
-import { Calendar, CheckCircle2, Clock, Printer, Share2, X } from 'lucide-react';
+import { Calendar, CheckCircle2, Clock, FileDown, Printer, Share2, X } from 'lucide-react';
 import { useVindexStore } from '../context/VindexStoreContext';
 import { VINDEX_LOGO_FALLBACK, VINDEX_LOGO_URL } from '../data/seedData';
 import type { BusinessConfig, Pago, Pedido } from '../types/vindex';
@@ -9,6 +9,7 @@ import {
   formatDayAndDate,
   formatShortDate,
 } from '../utils/formatters';
+import { exportOrderPDF } from '../utils/pdfGenerator';
 import { shareOrderViaWhatsApp } from '../utils/whatsapp';
 
 interface RemisionTicketModalProps {
@@ -231,7 +232,7 @@ export const RemisionTicketModal: React.FC<RemisionTicketModalProps> = ({
         </div>
 
         {/* Action Controls - Hidden when printing */}
-        <div className="px-5 py-3.5 bg-neutral-50 border-t border-neutral-100 flex items-center justify-between gap-2 print:hidden">
+        <div className="px-5 py-3.5 bg-neutral-50 border-t border-neutral-100 flex flex-wrap items-center justify-between gap-2 print:hidden">
           <button
             type="button"
             onClick={onClose}
@@ -239,23 +240,33 @@ export const RemisionTicketModal: React.FC<RemisionTicketModalProps> = ({
           >
             Cerrar
           </button>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => shareOrderViaWhatsApp({ order, cliente, config })}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-2 cursor-pointer shadow-xs transition-colors"
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
               title="Compartir comprobante por WhatsApp al cliente registrado"
             >
               <Share2 className="w-4 h-4" />
-              <span>Enviar WhatsApp</span>
+              <span>WhatsApp</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => exportOrderPDF(order, { config, pagos })}
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+              title="Descargar comprobante en documento PDF"
+            >
+              <FileDown className="w-4 h-4" />
+              <span>Descargar PDF</span>
             </button>
             <button
               type="button"
               onClick={handlePrint}
-              className="min-h-[40px] px-5 py-2 rounded-xl bg-[#282829] hover:bg-black text-white text-xs font-semibold flex items-center gap-2 cursor-pointer shadow-xs"
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#282829] hover:bg-black text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs"
+              title="Imprimir comprobante"
             >
               <Printer className="w-4 h-4" />
-              <span>Imprimir remisión</span>
+              <span>Imprimir</span>
             </button>
           </div>
         </div>

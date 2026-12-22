@@ -5,6 +5,7 @@ import {
   Calendar,
   CheckCircle2,
   Eye,
+  FileDown,
   FileText,
   Hourglass,
   Pencil,
@@ -24,6 +25,7 @@ import {
   getInitials,
   getLocalTodayIso,
 } from '../utils/formatters';
+import { exportOrderPDF } from '../utils/pdfGenerator';
 import { shareOrderViaWhatsApp } from '../utils/whatsapp';
 
 interface CotizacionesViewProps {
@@ -451,6 +453,14 @@ export const CotizacionesView: React.FC<CotizacionesViewProps> = ({
                             </button>
                             <button
                               type="button"
+                              onClick={() => exportOrderPDF(c, { config: data.config })}
+                              className="p-1.5 rounded-lg text-rose-600 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
+                              title="Descargar cotización en PDF"
+                            >
+                              <FileDown className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => {
                                 if (c.pedidoIdConvertido && onSelectPedido) {
                                   onSelectPedido(c.pedidoIdConvertido);
@@ -486,6 +496,14 @@ export const CotizacionesView: React.FC<CotizacionesViewProps> = ({
                               title="Compartir cotización por WhatsApp al cliente"
                             >
                               <Share2 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => exportOrderPDF(c, { config: data.config })}
+                              className="p-1.5 rounded-lg text-rose-600 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
+                              title="Descargar cotización en PDF"
+                            >
+                              <FileDown className="w-4 h-4" />
                             </button>
                             <button
                               type="button"

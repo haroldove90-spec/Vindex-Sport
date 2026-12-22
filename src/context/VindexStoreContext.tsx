@@ -8,6 +8,7 @@ import {
   isSupabaseConfigured,
   pushStoreToSupabase,
   toCotizacionRow,
+  toPagoRow,
   toPedidoRow,
   type SupabaseCleanupResult,
   type SupabaseSyncResult,
@@ -86,7 +87,13 @@ interface VindexContextValue {
   addPedido: (pedido: Omit<Pedido, 'id' | 'folio'>, metodoAnticipo?: Pago['metodo']) => Pedido;
   convertirCotizacionAPedido: (
     cotizacionId: string,
-    datos: { fechaPedido: string; fechaEntrega: string; horaEntrega?: string }
+    datos: {
+      fechaPedido: string;
+      fechaEntrega: string;
+      horaEntrega?: string;
+      anticipo?: number;
+      metodoAnticipo?: Pago['metodo'];
+    }
   ) => Pedido | null;
   updatePedido: (id: string, patch: Partial<Pedido>) => void;
   deletePedido: (id: string) => void;
@@ -863,7 +870,13 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const convertirCotizacionAPedido = (
     cotizacionId: string,
-    datos: { fechaPedido: string; fechaEntrega: string; horaEntrega?: string }
+    datos: {
+      fechaPedido: string;
+      fechaEntrega: string;
+      horaEntrega?: string;
+      anticipo?: number;
+      metodoAnticipo?: Pago['metodo'];
+    }
   ): Pedido | null => {
     const targetQuote = data.pedidos.find((p) => p.id === cotizacionId);
     if (!targetQuote) return null;
@@ -879,6 +892,8 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
     const newPedId = `ped-${Date.now()}`;
     const newFolio = `P${nextNum}`;
+    const anticipoMonto = Math.max(0, Math.min(targetQuote.total, datos.anticipo || 0));
+    const metodo = datos.metodoAnticipo || 'Efectivo';
 
     const newPedido: Pedido = {
       ...targetQuote,
@@ -892,12 +907,15 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       fechaEntrega: datos.fechaEntrega,
       horaEntrega: datos.horaEntrega || targetQuote.horaEntrega || '17:00',
       etapa: 'Diseño',
-      pagado: 0,
+      pagado: anticipoMonto,
       anotaciones: [
         ...(targetQuote.anotaciones || []),
         {
           id: `note-conv-${Date.now()}`,
-          texto: `Convertido de la cotización ${targetQuote.folio} a pedido de producción ${newFolio}.`,
+          texto:
+            anticipoMonto > 0
+              ? `Convertido de cotización ${targetQuote.folio} a pedido ${newFolio} con anticipo de $${anticipoMonto.toLocaleString('es-MX')} (${metodo}).`
+              : `Convertido de la cotización ${targetQuote.folio} a pedido de producción ${newFolio}.`,
           autor: author,
           rol: activeRole || 'admin',
           modulo: 'pedidos',
@@ -908,6 +926,24 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       ],
       isSample: false,
     };
+
+    let anticipoPago: Pago | null = null;
+    if (anticipoMonto > 0) {
+      anticipoPago = {
+        id: `pag-ant-${Date.now()}`,
+        fecha: datos.fechaPedido || getLocalTodayIso(),
+        pedidoId: newPedId,
+        folio: newFolio,
+        clienteNombre: newPedido.clienteNombre,
+        trabajo: newPedido.tituloTrabajo,
+        tipo: anticipoMonto >= newPedido.total ? 'Liquidación' : 'Anticipo',
+        metodo,
+        monto: anticipoMonto,
+        saldoRestante: Math.max(0, newPedido.total - anticipoMonto),
+        registradoPor: author,
+        isSample: false,
+      };
+    }
 
     setData((prev) => {
       const updatedPedidos = prev.pedidos.map((p) =>
@@ -920,9 +956,12 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
             }
           : p
       );
+      const nextPagos = anticipoPago ? [anticipoPago, ...prev.pagos] : prev.pagos;
+      const synced = recalculateBalances([newPedido, ...updatedPedidos], nextPagos);
       return {
         ...prev,
-        pedidos: [newPedido, ...updatedPedidos],
+        pedidos: synced.pedidos,
+        pagos: synced.pagos,
       };
     });
 
@@ -931,6 +970,9 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
         const client = getSupabaseClient();
         if (!client) return;
         await client.from('pedidos').upsert([toPedidoRow(newPedido)], { onConflict: 'id' });
+        if (anticipoPago) {
+          await client.from('pagos').upsert([toPagoRow(anticipoPago)], { onConflict: 'id' });
+        }
         const updatedQuote: Pedido = {
           ...targetQuote,
           cotizacionEstado: 'Convertida',
