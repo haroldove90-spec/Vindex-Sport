@@ -699,8 +699,21 @@ export const ProductosView: React.FC = () => {
                     type="number"
                     min={0}
                     step="0.01"
-                    value={form.precio}
-                    onChange={(e) => setForm({ ...form, precio: Number(e.target.value) })}
+                    placeholder="0.00"
+                    value={form.precio === 0 ? '' : form.precio}
+                    onFocus={(e) => {
+                      e.target.select();
+                      if (form.precio === 0) setForm((prev) => ({ ...prev, precio: '' as any }));
+                    }}
+                    onBlur={() => {
+                      if ((form.precio as unknown) === '' || Number.isNaN(Number(form.precio))) {
+                        setForm((prev) => ({ ...prev, precio: 0 }));
+                      }
+                    }}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setForm({ ...form, precio: val === '' ? ('' as any) : Number(val) });
+                    }}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 text-sm font-mono-num font-bold text-[#282829]"
                   />
                 </div>
@@ -711,8 +724,21 @@ export const ProductosView: React.FC = () => {
                   <input
                     type="number"
                     min={1}
-                    value={form.piezasDesde}
-                    onChange={(e) => setForm({ ...form, piezasDesde: Number(e.target.value) })}
+                    placeholder="1"
+                    value={form.piezasDesde === 0 ? '' : form.piezasDesde}
+                    onFocus={(e) => {
+                      e.target.select();
+                      if (form.piezasDesde === 0) setForm((prev) => ({ ...prev, piezasDesde: '' as any }));
+                    }}
+                    onBlur={() => {
+                      if (!form.piezasDesde || Number(form.piezasDesde) < 1) {
+                        setForm((prev) => ({ ...prev, piezasDesde: 1 }));
+                      }
+                    }}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setForm({ ...form, piezasDesde: val === '' ? ('' as any) : Number(val) });
+                    }}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 text-sm font-mono-num"
                   />
                 </div>

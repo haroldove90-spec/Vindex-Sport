@@ -64,10 +64,10 @@ export const PedidosView: React.FC = () => {
   const isClient = activeRole === 'cliente';
   const canCreate = activeRole === 'admin' || activeRole === 'ventas' || isClient;
 
-  // Real orders only (unconverted quotes stay in Cotizaciones view)
+  // Real orders only (quotations stay strictly in Cotizaciones view)
   const visibleOrders = useMemo(() => {
     const baseOrders = data.pedidos.filter(
-      (p) => !p.isCotizacion || p.cotizacionEstado === 'Convertida'
+      (p) => !p.isCotizacion && !p.folio.startsWith('C')
     );
     if (!isClient) return baseOrders;
     if (!activeClientId) return [];
@@ -121,7 +121,34 @@ export const PedidosView: React.FC = () => {
 
   if (activeSection === 'cotizaciones') {
     return (
-      <>
+      <div className="space-y-4">
+        {/* Selector de Sección: Pedidos vs Cotizaciones */}
+        <div className="flex items-center gap-2 p-1 bg-neutral-100 rounded-2xl border border-neutral-200/80 w-fit">
+          <button
+            type="button"
+            onClick={() => setActiveSection('pedidos')}
+            className="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer text-neutral-600 hover:text-[#282829] hover:bg-white/60"
+          >
+            <Package className="w-4 h-4" />
+            <span>Pedidos de producción</span>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-neutral-200 text-neutral-700">
+              {activosCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSection('cotizaciones')}
+            className="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer bg-rose-600 text-white shadow-xs"
+          >
+            <FileText className="w-4 h-4" />
+            <span>Historial de Cotizaciones</span>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-white/20 text-white">
+              {cotizacionesCount}
+            </span>
+          </button>
+        </div>
+
         <CotizacionesView
           onBackToPedidos={() => setActiveSection('pedidos')}
           onOpenNuevoPedido={(asCot) => {
@@ -129,6 +156,10 @@ export const PedidosView: React.FC = () => {
             setCreateOpen(true);
           }}
           onSelectPedido={(id) => setSelectedOrderId(id)}
+          onConvertedToPedido={(newPedido) => {
+            setActiveSection('pedidos');
+            setSelectedOrderId(newPedido.id);
+          }}
         />
 
         <OrderDetailModal order={selectedOrder} onClose={() => setSelectedOrderId(null)} />
@@ -138,13 +169,47 @@ export const PedidosView: React.FC = () => {
           onClose={() => setCreateOpen(false)}
           sourceModule="pedidos"
           initialAsCotizacion={createAsCotizacion}
+          onCreated={(created) => {
+            if (created.isCotizacion) {
+              setActiveSection('cotizaciones');
+            } else {
+              setActiveSection('pedidos');
+              setSelectedOrderId(created.id);
+            }
+          }}
         />
-      </>
+      </div>
     );
   }
 
   return (
     <div className="space-y-5">
+      {/* Selector de Sección: Pedidos vs Cotizaciones */}
+      <div className="flex items-center gap-2 p-1 bg-neutral-100 rounded-2xl border border-neutral-200/80 w-fit">
+        <button
+          type="button"
+          onClick={() => setActiveSection('pedidos')}
+          className="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer bg-[#282829] text-white shadow-xs"
+        >
+          <Package className="w-4 h-4" />
+          <span>Pedidos de producción</span>
+          <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-white/20 text-white">
+            {activosCount}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSection('cotizaciones')}
+          className="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer text-neutral-600 hover:text-rose-600 hover:bg-rose-50/50"
+        >
+          <FileText className="w-4 h-4 text-rose-500" />
+          <span>Historial de Cotizaciones</span>
+          <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-rose-100 text-rose-700">
+            {cotizacionesCount}
+          </span>
+        </button>
+      </div>
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -466,6 +531,14 @@ export const PedidosView: React.FC = () => {
         onClose={() => setCreateOpen(false)}
         sourceModule="pedidos"
         initialAsCotizacion={createAsCotizacion}
+        onCreated={(created) => {
+          if (created.isCotizacion) {
+            setActiveSection('cotizaciones');
+          } else {
+            setActiveSection('pedidos');
+            setSelectedOrderId(created.id);
+          }
+        }}
       />
     </div>
   );

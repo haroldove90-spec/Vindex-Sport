@@ -144,6 +144,9 @@ create table if not exists public.pedidos (
 alter table public.pedidos add column if not exists diseno_archivos jsonb not null default '[]'::jsonb;
 alter table public.pedidos add column if not exists disenos_subidos integer not null default 0;
 alter table public.pedidos add column if not exists is_cotizacion boolean not null default false;
+alter table public.pedidos add column if not exists cotizacion_estado text null;
+alter table public.pedidos add column if not exists pedido_folio_convertido text null;
+alter table public.pedidos add column if not exists pedido_id_convertido text null;
 
 create index if not exists idx_pedidos_etapa on public.pedidos (etapa);
 create index if not exists idx_pedidos_cliente_id on public.pedidos (cliente_id);

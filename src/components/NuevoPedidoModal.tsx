@@ -70,14 +70,14 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
     productoId: string;
     productoNombre: string;
     variacion: string;
-    precioUnitario: number;
-    cantidad: number;
+    precioUnitario: number | '';
+    cantidad: number | '';
     tallasResumen: string;
     especificaciones: string;
     fechaPedido: string;
     fechaEntrega: string;
     horaEntrega: string;
-    anticipo: number;
+    anticipo: number | '';
     metodoAnticipo: Pago['metodo'];
     etapaInicial: 'Diseño' | 'Por imprimir' | 'Producción general';
   }>({
@@ -229,7 +229,11 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
 
   if (!open) return null;
 
-  const totalCalculado = Math.max(1, form.cantidad || 1) * Math.max(0, form.precioUnitario || 0);
+  const parsedCantidad = typeof form.cantidad === 'number' ? form.cantidad : Number(form.cantidad) || 0;
+  const parsedPrecio = typeof form.precioUnitario === 'number' ? form.precioUnitario : Number(form.precioUnitario) || 0;
+  const parsedAnticipo = typeof form.anticipo === 'number' ? form.anticipo : Number(form.anticipo) || 0;
+
+  const totalCalculado = Math.max(1, parsedCantidad || 1) * Math.max(0, parsedPrecio || 0);
 
   const handleSelectCliente = (cli: { id: string; nombre: string }) => {
     setForm((prev) => ({
@@ -250,7 +254,7 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
     const prod = data.productos.find((p) => p.id === form.productoId);
     const tecnica = prod?.tecnica || 'Sublimación';
     const finalTotal = totalCalculado;
-    const finalAnticipo = isCotizacion ? 0 : form.anticipo;
+    const finalAnticipo = isCotizacion ? 0 : parsedAnticipo;
     const fileUrls = uploadedImages.map((img) => img.dataUrl);
 
     const created = addPedido(
@@ -261,7 +265,7 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
         productoId: form.productoId || 'prod-custom',
         productoNombre: form.productoNombre || 'Prenda deportiva',
         tecnica,
-        cantidad: form.cantidad || 1,
+        cantidad: Math.max(1, parsedCantidad || 1),
         tallasResumen: form.tallasResumen,
         especificaciones: form.especificaciones || 'Sin observaciones.',
         fechaInicio: form.fechaPedido || getLocalTodayIso(),
@@ -608,8 +612,24 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
                       <input
                         type="number"
                         min={1}
-                        value={form.cantidad}
-                        onChange={(e) => setForm({ ...form, cantidad: Number(e.target.value) })}
+                        placeholder="1"
+                        value={form.cantidad === 0 ? '' : form.cantidad}
+                        onFocus={(e) => {
+                          e.target.select();
+                          if (form.cantidad === 0) setForm((prev) => ({ ...prev, cantidad: '' }));
+                        }}
+                        onBlur={() => {
+                          if (!form.cantidad || Number(form.cantidad) < 1) {
+                            setForm((prev) => ({ ...prev, cantidad: 1 }));
+                          }
+                        }}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setForm((prev) => ({
+                            ...prev,
+                            cantidad: val === '' ? '' : Number(val),
+                          }));
+                        }}
                         className="w-full px-3 py-2.5 rounded-2xl border border-neutral-200 text-xs font-mono-num font-bold bg-[#F8F9FA]/60"
                       />
                     </div>
@@ -622,10 +642,24 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
                         type="number"
                         min={0}
                         step="0.01"
-                        value={form.precioUnitario}
-                        onChange={(e) =>
-                          setForm({ ...form, precioUnitario: Number(e.target.value) })
-                        }
+                        placeholder="0.00"
+                        value={form.precioUnitario === 0 ? '' : form.precioUnitario}
+                        onFocus={(e) => {
+                          e.target.select();
+                          if (form.precioUnitario === 0) setForm((prev) => ({ ...prev, precioUnitario: '' }));
+                        }}
+                        onBlur={() => {
+                          if (form.precioUnitario === '' || Number.isNaN(Number(form.precioUnitario))) {
+                            setForm((prev) => ({ ...prev, precioUnitario: 0 }));
+                          }
+                        }}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setForm((prev) => ({
+                            ...prev,
+                            precioUnitario: val === '' ? '' : Number(val),
+                          }));
+                        }}
                         className="w-full px-3 py-2.5 rounded-2xl border border-neutral-200 text-xs font-mono-num font-bold bg-[#F8F9FA]/60"
                       />
                     </div>
@@ -813,8 +847,24 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
                     type="number"
                     min={0}
                     max={totalCalculado}
-                    value={form.anticipo}
-                    onChange={(e) => setForm({ ...form, anticipo: Number(e.target.value) })}
+                    placeholder="0"
+                    value={form.anticipo === 0 ? '' : form.anticipo}
+                    onFocus={(e) => {
+                      e.target.select();
+                      if (form.anticipo === 0) setForm((prev) => ({ ...prev, anticipo: '' }));
+                    }}
+                    onBlur={() => {
+                      if (form.anticipo === '' || Number.isNaN(Number(form.anticipo))) {
+                        setForm((prev) => ({ ...prev, anticipo: 0 }));
+                      }
+                    }}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setForm((prev) => ({
+                        ...prev,
+                        anticipo: val === '' ? '' : Number(val),
+                      }));
+                    }}
                     className="w-full px-3.5 py-2.5 rounded-2xl border border-neutral-300 text-sm font-mono-num font-bold text-[#282829]"
                   />
                   <div className="flex items-center gap-2 mt-2">
@@ -862,7 +912,7 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
                 <div className="p-3.5 rounded-2xl bg-neutral-50 border border-neutral-200 text-xs text-neutral-600 flex items-center justify-between">
                   <span>Saldo pendiente resultante:</span>
                   <strong className="text-rose-600 font-mono-num font-bold text-sm">
-                    {formatCurrency(Math.max(0, totalCalculado - form.anticipo))}
+                    {formatCurrency(Math.max(0, totalCalculado - parsedAnticipo))}
                   </strong>
                 </div>
               </div>

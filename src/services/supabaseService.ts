@@ -168,7 +168,10 @@ const toPedidoRow = (p: Pedido) => ({
   paquetes: Number(p.paquetes || 0),
   responsable_costura: p.responsableCostura,
   anotaciones: Array.isArray(p.anotaciones) ? p.anotaciones : [],
-  is_cotizacion: Boolean(p.isCotizacion),
+  is_cotizacion: Boolean(p.isCotizacion) || String(p.folio ?? '').startsWith('C'),
+  cotizacion_estado: p.cotizacionEstado || (Boolean(p.isCotizacion) || String(p.folio ?? '').startsWith('C') ? 'Pendiente' : null),
+  pedido_folio_convertido: p.pedidoFolioConvertido || null,
+  pedido_id_convertido: p.pedidoIdConvertido || null,
   is_sample: Boolean(p.isSample),
 });
 
@@ -203,7 +206,12 @@ const fromPedidoRow = (r: Record<string, unknown>): Pedido => ({
   paquetes: Number(r.paquetes ?? 0),
   responsableCostura: String(r.responsable_costura ?? 'Por asignar'),
   anotaciones: Array.isArray(r.anotaciones) ? (r.anotaciones as AnotacionPedido[]) : [],
-  isCotizacion: Boolean(r.is_cotizacion),
+  isCotizacion: Boolean(r.is_cotizacion) || String(r.folio ?? '').startsWith('C'),
+  cotizacionEstado:
+    (r.cotizacion_estado as Pedido['cotizacionEstado']) ||
+    (Boolean(r.is_cotizacion) || String(r.folio ?? '').startsWith('C') ? 'Pendiente' : undefined),
+  pedidoFolioConvertido: r.pedido_folio_convertido ? String(r.pedido_folio_convertido) : undefined,
+  pedidoIdConvertido: r.pedido_id_convertido ? String(r.pedido_id_convertido) : undefined,
   isSample: Boolean(r.is_sample),
 });
 

@@ -28,12 +28,14 @@ interface CotizacionesViewProps {
   onBackToPedidos: () => void;
   onOpenNuevoPedido: (asCotizacion?: boolean) => void;
   onSelectPedido?: (pedidoId: string) => void;
+  onConvertedToPedido?: (newPedido: Pedido) => void;
 }
 
 export const CotizacionesView: React.FC<CotizacionesViewProps> = ({
   onBackToPedidos,
   onOpenNuevoPedido,
   onSelectPedido,
+  onConvertedToPedido,
 }) => {
   const { data, updatePedido, deletePedido } = useVindexStore();
   const [search, setSearch] = useState('');
@@ -531,7 +533,9 @@ export const CotizacionesView: React.FC<CotizacionesViewProps> = ({
         onClose={() => setConvertingQuote(null)}
         onConverted={(newPedido) => {
           setConvertingQuote(null);
-          if (onSelectPedido) {
+          if (onConvertedToPedido) {
+            onConvertedToPedido(newPedido);
+          } else if (onSelectPedido) {
             onSelectPedido(newPedido.id);
           }
         }}

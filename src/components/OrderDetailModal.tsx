@@ -45,7 +45,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [remisionOpen, setRemisionOpen] = useState(false);
   const [showCobroForm, setShowCobroForm] = useState(false);
-  const [cobroMonto, setCobroMonto] = useState<number>(0);
+  const [cobroMonto, setCobroMonto] = useState<number | ''>(0);
   const [cobroMetodo, setCobroMetodo] = useState<Pago['metodo']>('Efectivo');
   const [cobroEntregar, setCobroEntregar] = useState<boolean>(true);
   const [showMetricas, setShowMetricas] = useState(false);
@@ -77,8 +77,9 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
 
   const handleConfirmCobro = (e: React.FormEvent) => {
     e.preventDefault();
-    if (cobroMonto <= 0 && !cobroEntregar) return;
-    liquidarYEntregarPedido(order.id, cobroMonto, cobroMetodo, cobroEntregar);
+    const parsedMonto = Number(cobroMonto) || 0;
+    if (parsedMonto <= 0 && !cobroEntregar) return;
+    liquidarYEntregarPedido(order.id, parsedMonto, cobroMetodo, cobroEntregar);
     setShowCobroForm(false);
   };
 
@@ -259,8 +260,19 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                           type="number"
                           min={1}
                           max={saldo}
-                          value={cobroMonto}
-                          onChange={(e) => setCobroMonto(Number(e.target.value))}
+                          placeholder="0.00"
+                          value={cobroMonto === 0 ? '' : cobroMonto}
+                          onFocus={(e) => {
+                            e.target.select();
+                            if (cobroMonto === 0) setCobroMonto('');
+                          }}
+                          onBlur={() => {
+                            if (cobroMonto === '' || Number.isNaN(Number(cobroMonto))) setCobroMonto(0);
+                          }}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCobroMonto(val === '' ? '' : Number(val));
+                          }}
                           className="w-full px-3 py-2 rounded-lg bg-white border border-neutral-200 text-sm font-mono-num font-bold"
                         />
                         <span className="text-[10px] text-neutral-400 block mt-0.5">
@@ -299,7 +311,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                         type="submit"
                         className="px-4 py-2 rounded-xl bg-[#282829] hover:bg-black text-white text-xs font-bold cursor-pointer"
                       >
-                        Confirmar cobro ({formatCurrency(cobroMonto)})
+                        Confirmar cobro ({formatCurrency(Number(cobroMonto) || 0)})
                       </button>
                     </div>
                   </form>

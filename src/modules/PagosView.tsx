@@ -559,9 +559,22 @@ export const PagosView: React.FC = () => {
                   min={1}
                   max={selectedPedidoSaldo !== null && selectedPedidoSaldo > 0 ? selectedPedidoSaldo : undefined}
                   step="0.01"
-                  value={form.monto}
-                  onChange={(e) => setForm({ ...form, monto: Number(e.target.value) })}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 text-sm font-mono-num"
+                  placeholder="0.00"
+                  value={form.monto === 0 ? '' : form.monto}
+                  onFocus={(e) => {
+                    e.target.select();
+                    if (form.monto === 0) setForm((prev) => ({ ...prev, monto: '' as any }));
+                  }}
+                  onBlur={() => {
+                    if ((form.monto as unknown) === '' || Number.isNaN(Number(form.monto))) {
+                      setForm((prev) => ({ ...prev, monto: 0 }));
+                    }
+                  }}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setForm({ ...form, monto: val === '' ? ('' as any) : Number(val) });
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 text-sm font-mono-num font-bold text-[#282829]"
                 />
               </div>
             </div>
