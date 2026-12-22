@@ -60,6 +60,10 @@ interface VindexContextValue {
   importSystemData: (payload: Partial<VindexStoreData>) => void;
   // CRUD Pedidos y sincronización
   addPedido: (pedido: Omit<Pedido, 'id' | 'folio'>, metodoAnticipo?: Pago['metodo']) => Pedido;
+  convertirCotizacionAPedido: (
+    cotizacionId: string,
+    datos: { fechaPedido: string; fechaEntrega: string; horaEntrega?: string }
+  ) => Pedido | null;
   updatePedido: (id: string, patch: Partial<Pedido>) => void;
   deletePedido: (id: string) => void;
   deletePedidos: (ids: string[]) => void;
@@ -651,19 +655,38 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     pedido: Omit<Pedido, 'id' | 'folio'>,
     metodoAnticipo: Pago['metodo'] = 'Efectivo'
   ): Pedido => {
+    const isQuote = Boolean(pedido.isCotizacion);
     const author = getActiveAuthor().autor;
-    const nextNum =
-      data.pedidos.reduce((max, item) => {
-        const n = parseInt(item.folio.replace(/\D/g, ''), 10);
-        return Number.isNaN(n) ? max : Math.max(max, n);
-      }, 0) + 1;
-    const newPedId = `ped-${Date.now()}`;
-    const newFolio = `P${nextNum}`;
-    const anticipoMonto = Math.max(0, Math.min(pedido.total, pedido.pagado || 0));
+    let newFolio: string;
+
+    if (isQuote) {
+      const nextNum =
+        data.pedidos
+          .filter((p) => p.isCotizacion && p.folio.startsWith('C'))
+          .reduce((max, item) => {
+            const n = parseInt(item.folio.replace(/\D/g, ''), 10);
+            return Number.isNaN(n) ? max : Math.max(max, n);
+          }, 0) + 1;
+      newFolio = `C${nextNum}`;
+    } else {
+      const nextNum =
+        data.pedidos
+          .filter((p) => !p.isCotizacion)
+          .reduce((max, item) => {
+            const n = parseInt(item.folio.replace(/\D/g, ''), 10);
+            return Number.isNaN(n) ? max : Math.max(max, n);
+          }, 0) + 1;
+      newFolio = `P${nextNum}`;
+    }
+
+    const newPedId = isQuote ? `cot-${Date.now()}` : `ped-${Date.now()}`;
+    const anticipoMonto = isQuote ? 0 : Math.max(0, Math.min(pedido.total, pedido.pagado || 0));
     const newPed: Pedido = {
       ...pedido,
       id: newPedId,
       folio: newFolio,
+      isCotizacion: isQuote,
+      cotizacionEstado: isQuote ? (pedido.cotizacionEstado || 'Pendiente') : undefined,
       pagado: anticipoMonto,
       anotaciones: pedido.anotaciones || [],
       isSample: false,
@@ -672,7 +695,7 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setData((prev) => {
       const nextPedidos = [newPed, ...prev.pedidos];
       let nextPagos = prev.pagos;
-      if (anticipoMonto > 0) {
+      if (!isQuote && anticipoMonto > 0) {
         const anticipoPago: Pago = {
           id: `pag-ant-${Date.now()}`,
           fecha: pedido.fechaInicio || getLocalTodayIso(),
@@ -698,6 +721,74 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     });
 
     return newPed;
+  };
+
+  const convertirCotizacionAPedido = (
+    cotizacionId: string,
+    datos: { fechaPedido: string; fechaEntrega: string; horaEntrega?: string }
+  ): Pedido | null => {
+    const targetQuote = data.pedidos.find((p) => p.id === cotizacionId);
+    if (!targetQuote) return null;
+
+    const author = getActiveAuthor().autor;
+    const nextNum =
+      data.pedidos
+        .filter((p) => !p.isCotizacion)
+        .reduce((max, item) => {
+          const n = parseInt(item.folio.replace(/\D/g, ''), 10);
+          return Number.isNaN(n) ? max : Math.max(max, n);
+        }, 0) + 1;
+
+    const newPedId = `ped-${Date.now()}`;
+    const newFolio = `P${nextNum}`;
+
+    const newPedido: Pedido = {
+      ...targetQuote,
+      id: newPedId,
+      folio: newFolio,
+      isCotizacion: false,
+      cotizacionEstado: undefined,
+      pedidoFolioConvertido: undefined,
+      pedidoIdConvertido: undefined,
+      fechaInicio: datos.fechaPedido,
+      fechaEntrega: datos.fechaEntrega,
+      horaEntrega: datos.horaEntrega || targetQuote.horaEntrega || '17:00',
+      etapa: 'Diseño',
+      pagado: 0,
+      anotaciones: [
+        ...(targetQuote.anotaciones || []),
+        {
+          id: `note-conv-${Date.now()}`,
+          texto: `Convertido de la cotización ${targetQuote.folio} a pedido de producción ${newFolio}.`,
+          autor: author,
+          rol: activeRole || 'admin',
+          modulo: 'pedidos',
+          fechaHora: new Date().toISOString(),
+          especial: true,
+          interna: false,
+        },
+      ],
+      isSample: false,
+    };
+
+    setData((prev) => {
+      const updatedPedidos = prev.pedidos.map((p) =>
+        p.id === cotizacionId
+          ? {
+              ...p,
+              cotizacionEstado: 'Convertida' as const,
+              pedidoFolioConvertido: newFolio,
+              pedidoIdConvertido: newPedId,
+            }
+          : p
+      );
+      return {
+        ...prev,
+        pedidos: [newPedido, ...updatedPedidos],
+      };
+    });
+
+    return newPedido;
   };
 
   const updatePedido = (id: string, patch: Partial<Pedido>) => {
@@ -1151,6 +1242,7 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
         deleteProductos,
         importSystemData,
         addPedido,
+        convertirCotizacionAPedido,
         updatePedido,
         deletePedido,
         deletePedidos,

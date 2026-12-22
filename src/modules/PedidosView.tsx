@@ -3,12 +3,14 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
+  FileText,
   List,
   MessageSquareText,
   Package,
   Plus,
   Search,
 } from 'lucide-react';
+import { CotizacionesView } from '../components/CotizacionesView';
 import { NuevoPedidoModal } from '../components/NuevoPedidoModal';
 import { OrderDetailModal } from '../components/OrderDetailModal';
 import { PEDIDO_STAGE_STYLE, PedidosRelacionList } from '../components/PedidosRelacionList';
@@ -44,6 +46,7 @@ const MONTH_NAMES = [
 export const PedidosView: React.FC = () => {
   const { data, activeRole, activeClientId, setActiveClientId } = useVindexStore();
   const now = new Date();
+  const [activeSection, setActiveSection] = useState<'pedidos' | 'cotizaciones'>('pedidos');
   const [search, setSearch] = useState('');
   const [hideDelivered, setHideDelivered] = useState(true);
   const [viewMode, setViewMode] = useState<'calendar' | 'list'>('calendar');
@@ -51,6 +54,7 @@ export const PedidosView: React.FC = () => {
   const [month, setMonth] = useState(now.getMonth());
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [createAsCotizacion, setCreateAsCotizacion] = useState(false);
 
   const selectedOrder: Pedido | null = useMemo(
     () => (selectedOrderId ? data.pedidos.find((p) => p.id === selectedOrderId) || null : null),
@@ -60,10 +64,14 @@ export const PedidosView: React.FC = () => {
   const isClient = activeRole === 'cliente';
   const canCreate = activeRole === 'admin' || activeRole === 'ventas' || isClient;
 
+  // Real orders only (unconverted quotes stay in Cotizaciones view)
   const visibleOrders = useMemo(() => {
-    if (!isClient) return data.pedidos;
+    const baseOrders = data.pedidos.filter(
+      (p) => !p.isCotizacion || p.cotizacionEstado === 'Convertida'
+    );
+    if (!isClient) return baseOrders;
     if (!activeClientId) return [];
-    return data.pedidos.filter((p) => p.clienteId === activeClientId);
+    return baseOrders.filter((p) => p.clienteId === activeClientId);
   }, [data.pedidos, isClient, activeClientId]);
 
   const filtered = useMemo(() => {
@@ -81,6 +89,12 @@ export const PedidosView: React.FC = () => {
   }, [visibleOrders, search, hideDelivered]);
 
   const activosCount = visibleOrders.filter((p) => p.etapa !== 'Entregado').length;
+
+  // Total quotes count
+  const cotizacionesCount = useMemo(
+    () => data.pedidos.filter((p) => p.isCotizacion || p.folio.startsWith('C')).length,
+    [data.pedidos]
+  );
 
   // Build calendar cells for current month
   const calendarDays = useMemo(() => {
@@ -105,6 +119,30 @@ export const PedidosView: React.FC = () => {
     setMonth(d.getMonth());
   };
 
+  if (activeSection === 'cotizaciones') {
+    return (
+      <>
+        <CotizacionesView
+          onBackToPedidos={() => setActiveSection('pedidos')}
+          onOpenNuevoPedido={(asCot) => {
+            setCreateAsCotizacion(Boolean(asCot));
+            setCreateOpen(true);
+          }}
+          onSelectPedido={(id) => setSelectedOrderId(id)}
+        />
+
+        <OrderDetailModal order={selectedOrder} onClose={() => setSelectedOrderId(null)} />
+
+        <NuevoPedidoModal
+          open={createOpen}
+          onClose={() => setCreateOpen(false)}
+          sourceModule="pedidos"
+          initialAsCotizacion={createAsCotizacion}
+        />
+      </>
+    );
+  }
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -119,17 +157,17 @@ export const PedidosView: React.FC = () => {
           <p className="text-sm text-neutral-500 mt-0.5">
             {isClient
               ? 'Consulta tu calendario y la relación de tus pedidos por día, fecha y remisión.'
-              : 'Planea entregas en el calendario y consulta la relación organizada por día, fecha y remisión.'}
+              : 'Planea entregas y sigue cada pedido de diseño a entrega.'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex items-center p-1 bg-white border border-neutral-200 rounded-xl">
+          <div className="inline-flex items-center p-1 bg-white border border-neutral-200 rounded-2xl shadow-2xs">
             <button
               type="button"
               onClick={() => setViewMode('calendar')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
-                viewMode === 'calendar' ? 'bg-[#282829] text-white' : 'text-neutral-600'
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                viewMode === 'calendar' ? 'bg-[#282829] text-white shadow-2xs' : 'text-neutral-600 hover:text-[#282829]'
               }`}
             >
               <Calendar className="w-3.5 h-3.5" />
@@ -138,8 +176,8 @@ export const PedidosView: React.FC = () => {
             <button
               type="button"
               onClick={() => setViewMode('list')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
-                viewMode === 'list' ? 'bg-[#282829] text-white' : 'text-neutral-600'
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                viewMode === 'list' ? 'bg-[#282829] text-white shadow-2xs' : 'text-neutral-600 hover:text-[#282829]'
               }`}
             >
               <List className="w-3.5 h-3.5" />
@@ -151,7 +189,7 @@ export const PedidosView: React.FC = () => {
             <select
               value={activeClientId}
               onChange={(e) => setActiveClientId(e.target.value)}
-              className="min-h-[40px] px-3 py-1.5 rounded-xl border border-neutral-200 bg-white text-xs sm:text-sm font-medium text-[#282829]"
+              className="min-h-[42px] px-3.5 py-2 rounded-2xl border border-neutral-200 bg-white text-xs sm:text-sm font-semibold text-[#282829]"
               aria-label="Seleccionar cliente"
             >
               {data.clientes.map((c) => (
@@ -162,11 +200,29 @@ export const PedidosView: React.FC = () => {
             </select>
           )}
 
+          {/* Botón Cotizaciones matching screenshots 1 & 2 */}
+          <button
+            type="button"
+            onClick={() => setActiveSection('cotizaciones')}
+            className="min-h-[42px] px-4 py-2 rounded-2xl border border-rose-200 hover:border-rose-300 bg-white hover:bg-rose-50/50 text-xs sm:text-sm font-bold text-rose-600 flex items-center gap-2 whitespace-nowrap cursor-pointer shadow-2xs transition-colors"
+          >
+            <FileText className="w-4 h-4 text-rose-600" />
+            <span>Cotizaciones</span>
+            {cotizacionesCount > 0 && (
+              <span className="w-5 h-5 rounded-full bg-rose-100 text-rose-700 text-[11px] font-extrabold flex items-center justify-center">
+                {cotizacionesCount}
+              </span>
+            )}
+          </button>
+
           {canCreate && (
             <button
               type="button"
-              onClick={() => setCreateOpen(true)}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#282829] text-white text-sm font-medium hover:bg-black flex items-center gap-2 whitespace-nowrap cursor-pointer"
+              onClick={() => {
+                setCreateAsCotizacion(false);
+                setCreateOpen(true);
+              }}
+              className="min-h-[42px] px-4 py-2 rounded-2xl bg-rose-600 text-white text-xs sm:text-sm font-bold hover:bg-rose-700 flex items-center gap-2 whitespace-nowrap cursor-pointer shadow-xs transition-colors"
             >
               <Plus className="w-4 h-4" />
               <span>{isClient ? 'Solicitar pedido' : 'Nuevo pedido'}</span>
@@ -176,15 +232,20 @@ export const PedidosView: React.FC = () => {
       </div>
 
       {/* Pipeline Summary Strip */}
-      <div className="bg-white border border-neutral-200 rounded-2xl p-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+      <div className="bg-white border border-neutral-200 rounded-3xl p-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 shadow-2xs">
         {STAGES.map((st) => {
           const count = visibleOrders.filter((p) => p.etapa === st).length;
+          const style = PEDIDO_STAGE_STYLE[st];
           return (
-            <div key={st} className="px-3 py-2 rounded-xl bg-[#F6F7F9]">
-              <div className="text-[11px] font-medium text-neutral-500 truncate">{st}</div>
-              <div className="mt-0.5 font-display text-lg font-bold text-[#282829] tabular-nums">
-                {count}
+            <div
+              key={st}
+              className={`p-3 rounded-2xl border ${style} flex items-center justify-between gap-2`}
+            >
+              <div>
+                <div className="text-[11px] font-bold">{st}</div>
+                <div className="font-mono-num text-lg font-bold text-[#282829]">{count}</div>
               </div>
+              <span className="w-2.5 h-2.5 rounded-full bg-current opacity-70" />
             </div>
           );
         })}
@@ -192,38 +253,39 @@ export const PedidosView: React.FC = () => {
 
       {viewMode === 'calendar' ? (
         <>
-          {/* Calendar Panel */}
-          <div className="bg-white border border-neutral-200 rounded-2xl p-4 space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          {/* Calendar Controls & Month Grid */}
+          <div className="bg-white border border-neutral-200 rounded-3xl p-4 sm:p-5 space-y-4 shadow-2xs">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => shiftMonth(-1)}
-                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-neutral-200 hover:bg-neutral-50 cursor-pointer"
+                  className="p-2 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-neutral-600 cursor-pointer"
+                  aria-label="Mes anterior"
                 >
                   <ChevronLeft className="w-4 h-4" />
+                </button>
+                <div className="font-display font-bold text-base text-[#282829] min-w-[150px] text-center">
+                  {MONTH_NAMES[month]} {year}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => shiftMonth(1)}
+                  className="p-2 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-neutral-600 cursor-pointer"
+                  aria-label="Mes siguiente"
+                >
+                  <ChevronRight className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
                   onClick={() => {
-                    const today = new Date();
-                    setYear(today.getFullYear());
-                    setMonth(today.getMonth());
+                    setYear(now.getFullYear());
+                    setMonth(now.getMonth());
                   }}
-                  className="min-h-[38px] px-3 rounded-xl border border-neutral-200 text-xs font-semibold hover:bg-neutral-50 cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl border border-neutral-200 text-xs font-semibold hover:bg-neutral-50 text-neutral-700 cursor-pointer"
                 >
                   Hoy
                 </button>
-                <button
-                  type="button"
-                  onClick={() => shiftMonth(1)}
-                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-neutral-200 hover:bg-neutral-50 cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-                <h2 className="font-display text-base sm:text-lg font-bold text-[#282829] ml-2">
-                  {MONTH_NAMES[month]} {year}
-                </h2>
               </div>
 
               <div className="flex flex-col sm:flex-row sm:items-center gap-3">
@@ -233,117 +295,133 @@ export const PedidosView: React.FC = () => {
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Buscar remisión, cliente o trabajo..."
-                    className="w-full sm:w-64 min-h-[38px] pl-9 pr-3 py-1.5 rounded-xl border border-neutral-200 text-sm focus:outline-none focus:border-[#282829]"
+                    placeholder="Buscar por folio, cliente o trabajo..."
+                    className="pl-9 pr-3 py-1.5 rounded-xl border border-neutral-200 text-xs focus:outline-none focus:border-[#282829] w-full sm:w-64"
                   />
                 </div>
 
-                <label className="inline-flex items-center gap-2 text-xs font-medium text-neutral-600 cursor-pointer select-none">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-neutral-600 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={hideDelivered}
                     onChange={(e) => setHideDelivered(e.target.checked)}
-                    className="w-4 h-4 accent-[#282829] rounded"
+                    className="w-4 h-4 accent-rose-600 rounded"
                   />
                   <span>Ocultar entregados</span>
                 </label>
               </div>
             </div>
 
-            {filtered.length === 0 ? (
-              <div className="py-10 text-center border-t border-neutral-100">
-                <Package className="w-10 h-10 text-neutral-300 mx-auto mb-3" />
-                <p className="text-sm font-semibold text-[#282829]">Sin pedidos en el calendario</p>
-                <p className="text-xs text-neutral-500 mt-1">
-                  Crea un nuevo pedido para planificar entregas y comenzar producción.
-                </p>
-              </div>
-            ) : (
-              <>
-                {/* Desktop Calendar Grid */}
-                <div className="hidden md:block border border-neutral-200 rounded-xl overflow-hidden">
-                  <div className="grid grid-cols-7 bg-[#F6F7F9] border-b border-neutral-200 text-[11px] font-semibold text-neutral-500 uppercase">
-                    {['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'].map((d) => (
-                      <div key={d} className="px-3 py-2">
-                        {d}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="grid grid-cols-7 divide-x divide-y divide-neutral-100">
-                    {calendarDays.map((cell, idx) => {
-                      const ordersForDay = cell.iso
-                        ? filtered.filter(
-                            (o) => o.fechaEntrega === cell.iso || o.fechaInicio === cell.iso
-                          )
-                        : [];
-                      return (
-                        <div
-                          key={idx}
-                          className={`min-h-[108px] p-2 ${cell.day ? 'bg-white' : 'bg-neutral-50/70'}`}
-                        >
-                          {cell.day && (
-                            <>
-                              <div className="text-xs font-semibold text-neutral-600 tabular-nums mb-1.5">
-                                {cell.day}
-                              </div>
-                              <div className="space-y-1">
-                                {ordersForDay.map((ord) => (
-                                  <button
-                                    key={ord.id}
-                                    type="button"
-                                    onClick={() => setSelectedOrderId(ord.id)}
-                                    className={`w-full text-left px-2 py-1 rounded-lg border text-[11px] font-medium truncate transition-transform hover:scale-[1.01] cursor-pointer ${
-                                      PEDIDO_STAGE_STYLE[ord.etapa]
-                                    }`}
-                                  >
-                                    <span className="font-mono-num font-bold">{ord.folio}</span> ·{' '}
-                                    {ord.clienteNombre} · {ord.tituloTrabajo}
-                                  </button>
-                                ))}
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
+            {/* Calendar Grid */}
+            <div className="grid grid-cols-7 gap-px bg-neutral-200 rounded-2xl overflow-hidden border border-neutral-200">
+              {['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'].map((d) => (
+                <div
+                  key={d}
+                  className="bg-[#F8F9FA] py-2 text-center text-[11px] font-bold text-neutral-500 uppercase tracking-wider"
+                >
+                  {d}
                 </div>
+              ))}
+              {calendarDays.map((cell, idx) => {
+                if (!cell.day || !cell.iso) {
+                  return <div key={`empty-${idx}`} className="bg-white/60 min-h-[90px] p-1.5" />;
+                }
+                const isToday =
+                  cell.day === now.getDate() &&
+                  month === now.getMonth() &&
+                  year === now.getFullYear();
+                const dayOrders = filtered.filter((p) => p.fechaEntrega === cell.iso);
 
-                {/* Mobile Agenda inside Calendar Mode */}
-                <div className="md:hidden divide-y divide-neutral-100 border-t border-neutral-100">
+                return (
+                  <div
+                    key={cell.iso}
+                    className={`bg-white min-h-[95px] sm:min-h-[110px] p-1.5 flex flex-col transition-colors ${
+                      isToday ? 'bg-rose-50/20 ring-1 ring-rose-400 inset-0' : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span
+                        className={`text-xs font-bold w-6 h-6 rounded-full flex items-center justify-center tabular-nums ${
+                          isToday ? 'bg-rose-600 text-white shadow-2xs' : 'text-neutral-700'
+                        }`}
+                      >
+                        {cell.day}
+                      </span>
+                      {dayOrders.length > 0 && (
+                        <span className="text-[10px] font-mono-num font-bold text-neutral-400">
+                          {dayOrders.length} {dayOrders.length === 1 ? 'ped' : 'peds'}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="space-y-1 overflow-y-auto max-h-[80px] sm:max-h-[90px]">
+                      {dayOrders.map((ord) => {
+                        const style = PEDIDO_STAGE_STYLE[ord.etapa];
+                        const noteCount = ord.anotaciones?.length || 0;
+                        return (
+                          <button
+                            key={ord.id}
+                            type="button"
+                            onClick={() => setSelectedOrderId(ord.id)}
+                            className={`w-full text-left p-1 rounded-lg border ${style} hover:brightness-95 transition-all text-[11px] font-semibold cursor-pointer block truncate`}
+                            title={`${ord.folio} · ${ord.clienteNombre} · ${ord.tituloTrabajo}`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="font-bold truncate">
+                                {ord.folio} {ord.clienteNombre}
+                              </span>
+                              {noteCount > 0 && (
+                                <span className="inline-flex items-center text-[10px] text-neutral-500 shrink-0">
+                                  <MessageSquareText className="w-2.5 h-2.5" />
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-neutral-600 truncate">
+                              {ord.tituloTrabajo}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Upcoming / Filtered Orders List Preview */}
+            {filtered.length > 0 && (
+              <>
+                <div className="pt-2 border-t border-neutral-100 flex items-center justify-between text-xs text-neutral-500 font-semibold">
+                  <span>Listado rápido de pedidos mostrados ({filtered.length})</span>
+                  <span>Clic para ver remisión, cobrar saldo o actualizar etapa</span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[300px] overflow-y-auto">
                   {filtered.map((ord) => (
                     <button
                       key={ord.id}
                       type="button"
                       onClick={() => setSelectedOrderId(ord.id)}
-                      className="w-full py-3.5 text-left flex items-center justify-between gap-3 cursor-pointer"
+                      className="p-3 rounded-2xl border border-neutral-200 hover:border-neutral-400 bg-white hover:bg-neutral-50/80 text-left transition-colors flex items-center justify-between gap-3 cursor-pointer shadow-2xs"
                     >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-xs text-neutral-500">
-                          <span className="font-mono-num font-bold text-[#282829]">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono-num font-bold text-xs text-[#282829]">
                             {ord.folio}
                           </span>
-                          <span>·</span>
-                          <span>Entrega {formatShortDate(ord.fechaEntrega)}</span>
-                        </div>
-                        <div className="font-semibold text-sm text-[#282829] truncate mt-0.5">
-                          {ord.clienteNombre} · {ord.tituloTrabajo}
-                        </div>
-                        <div className="flex items-center gap-2 text-xs text-neutral-500 mt-0.5">
-                          <span>
-                            {ord.etapa} · {ord.cantidad} pzas
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${PEDIDO_STAGE_STYLE[ord.etapa]}`}
+                          >
+                            {ord.etapa}
                           </span>
-                          {(() => {
-                            const visibleCount = (ord.anotaciones || []).filter((n) =>
-                              isClient ? !n.interna : true
-                            ).length;
-                            return visibleCount > 0 ? (
-                              <span className="inline-flex items-center gap-1 text-[#282829] font-semibold">
-                                <MessageSquareText className="w-3 h-3" />
-                                <span className="tabular-nums">{visibleCount}</span>
-                              </span>
-                            ) : null;
-                          })()}
+                        </div>
+                        <div className="text-xs font-bold text-[#282829] truncate mt-1">
+                          {ord.clienteNombre}
+                        </div>
+                        <div className="text-[11px] text-neutral-500 truncate">
+                          {ord.tituloTrabajo} · {ord.cantidad} pzas
+                        </div>
+                        <div className="text-[10px] text-neutral-400 mt-0.5">
+                          Entrega: {formatShortDate(ord.fechaEntrega)} ({ord.horaEntrega || '17:00'})
                         </div>
                       </div>
                       <div className="text-right shrink-0">
@@ -387,6 +465,7 @@ export const PedidosView: React.FC = () => {
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         sourceModule="pedidos"
+        initialAsCotizacion={createAsCotizacion}
       />
     </div>
   );

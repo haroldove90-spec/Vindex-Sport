@@ -140,6 +140,10 @@ export interface Pedido {
   responsableCostura: string;
   anotaciones?: AnotacionPedido[];
   isCotizacion?: boolean;
+  cotizacionEstado?: 'Pendiente' | 'Convertida' | 'Cancelada';
+  pedidoFolioConvertido?: string;
+  pedidoIdConvertido?: string;
+  requiereFactura?: boolean;
   isSample?: boolean;
 }
 
