@@ -91,11 +91,12 @@ export const INITIAL_CONFIG: VindexStoreData['config'] = {
   razonSocial: 'Invernadero Vindex Sport S.A. de C.V.',
   rfc: 'VSP240812K90',
   eslogan: 'Sublimación deportiva y confección de alto rendimiento',
-  telefono: '98 3154 1951',
-  whatsapp: '98 3154 1951',
-  direccion: 'Av. Insurgentes #412, Col. Centro, Chetumal, Q.R.',
+  telefono: '983 180 3812',
+  whatsapp: '983 130 9089',
+  direccion:
+    'Av. Aarón Merino Fernández Mz 64 Lt 27, Col. Forjadores de Quintana Roo, C.P. 77025, Chetumal, Q. Roo (entre Onésimo Poot y Enrique Barocio Barrios)',
   mensajeTicket: 'Gracias por confiar en Vindex Sport. Conserva tu ticket para recoger tu pedido.',
-  pieMembretada: 'Vindex Sport · Calidad textil en cada prenda · WhatsApp 98 3154 1951',
+  pieMembretada: 'Vindex Sport · Calidad textil en cada prenda · Tel. 983 180 3812 / WhatsApp 983 130 9089',
   mostrarLogoEnTicket: true,
   ivaPorcentaje: 16,
 };

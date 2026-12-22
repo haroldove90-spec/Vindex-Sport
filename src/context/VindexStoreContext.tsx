@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { EMPTY_DATA, ROLE_MAP, SAMPLE_DATA } from '../data/seedData';
+import { EMPTY_DATA, INITIAL_CONFIG, ROLE_MAP, SAMPLE_DATA } from '../data/seedData';
 import {
   clearSampleRecordsInSupabase,
   deleteRowsInSupabase,
@@ -214,10 +214,33 @@ function loadInitialStore(): { store: VindexStoreData; cleared: boolean } {
       const safeUsuarios =
         isCleared && baseUsuarios.length === 0 ? EMPTY_DATA.usuarios : baseUsuarios;
 
+      const resolvedConfig: BusinessConfig = parsed.config
+        ? {
+            ...INITIAL_CONFIG,
+            ...parsed.config,
+            direccion:
+              !parsed.config.direccion || parsed.config.direccion.includes('Insurgentes')
+                ? INITIAL_CONFIG.direccion
+                : parsed.config.direccion,
+            telefono:
+              !parsed.config.telefono || parsed.config.telefono.includes('3154')
+                ? INITIAL_CONFIG.telefono
+                : parsed.config.telefono,
+            whatsapp:
+              !parsed.config.whatsapp || parsed.config.whatsapp.includes('3154')
+                ? INITIAL_CONFIG.whatsapp
+                : parsed.config.whatsapp,
+            pieMembretada:
+              !parsed.config.pieMembretada || parsed.config.pieMembretada.includes('3154')
+                ? INITIAL_CONFIG.pieMembretada
+                : parsed.config.pieMembretada,
+          }
+        : EMPTY_DATA.config;
+
       return {
         cleared: isCleared,
         store: {
-          config: parsed.config || EMPTY_DATA.config,
+          config: resolvedConfig,
           clientes: baseClientes,
           productos: baseProductos,
           pedidos: basePedidos,

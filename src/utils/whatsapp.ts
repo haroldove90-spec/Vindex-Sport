@@ -53,7 +53,9 @@ export function shareOrderViaWhatsApp({
       `📌 *Estado:* ${order.cotizacionEstado || 'Pendiente de confirmación'}`,
       `━━━━━━━━━━━━━━━━━━━━`,
       `¡Gracias por tu preferencia! Si deseas autorizar esta cotización o tienes dudas, responde directamente a este mensaje.`,
-      config?.whatsapp ? `WhatsApp ${businessName}: ${config.whatsapp}` : '',
+      config?.direccion ? `📍 *Ubicación:* ${config.direccion}` : '',
+      config?.telefono ? `📞 *Tel:* ${config.telefono}` : '',
+      config?.whatsapp ? `💬 *WhatsApp:* ${config.whatsapp}` : '',
     ]
       .filter(Boolean)
       .join('\n');
@@ -80,7 +82,9 @@ export function shareOrderViaWhatsApp({
       `━━━━━━━━━━━━━━━━━━━━`,
       `Conserva este comprobante para recoger tus prendas en taller.`,
       config?.mensajeTicket || '',
-      config?.whatsapp ? `WhatsApp ${businessName}: ${config.whatsapp}` : '',
+      config?.direccion ? `📍 *Ubicación:* ${config.direccion}` : '',
+      config?.telefono ? `📞 *Tel:* ${config.telefono}` : '',
+      config?.whatsapp ? `💬 *WhatsApp:* ${config.whatsapp}` : '',
     ]
       .filter(Boolean)
       .join('\n');

@@ -89,11 +89,18 @@ export const RemisionTicketModal: React.FC<RemisionTicketModalProps> = ({
               <div className="text-[11px] text-neutral-500">{config.razonSocial}</div>
             )}
             {config.direccion && (
-              <div className="text-[11px] text-neutral-500">{config.direccion}</div>
+              <div className="text-[11px] text-neutral-500 leading-snug">{config.direccion}</div>
             )}
-            <div className="text-[11px] text-neutral-600 font-mono-num">
-              WhatsApp {config.whatsapp || config.telefono}
-              {config.rfc ? ` · RFC ${config.rfc}` : ''}
+            <div className="text-[11px] text-neutral-600 font-mono-num flex flex-wrap justify-center items-center gap-x-1.5">
+              {config.telefono && <span>Tel. {config.telefono}</span>}
+              {config.telefono && config.whatsapp && <span>·</span>}
+              {config.whatsapp && <span>WhatsApp {config.whatsapp}</span>}
+              {config.rfc ? (
+                <>
+                  <span>·</span>
+                  <span>RFC {config.rfc}</span>
+                </>
+              ) : null}
             </div>
           </div>
 

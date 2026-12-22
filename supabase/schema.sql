@@ -380,11 +380,11 @@ insert into public.configuracion (
   'Invernadero Vindex Sport S.A. de C.V.',
   'VSP240812K90',
   'Sublimación deportiva y confección de alto rendimiento',
-  '98 3154 1951',
-  '98 3154 1951',
-  'Av. Insurgentes #412, Col. Centro, Chetumal, Q.R.',
+  '983 180 3812',
+  '983 130 9089',
+  'Av. Aarón Merino Fernández Mz 64 Lt 27, Col. Forjadores de Quintana Roo, C.P. 77025, Chetumal, Q. Roo (entre Onésimo Poot y Enrique Barocio Barrios)',
   'Gracias por confiar en Vindex Sport. Conserva tu ticket para recoger tu pedido.',
-  'Vindex Sport · Calidad textil en cada prenda · WhatsApp 98 3154 1951',
+  'Vindex Sport · Calidad textil en cada prenda · Tel. 983 180 3812 / WhatsApp 983 130 9089',
   true,
   16
 ) on conflict (id) do nothing;
