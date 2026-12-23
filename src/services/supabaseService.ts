@@ -25,6 +25,9 @@ export function normalizeSupabaseUrl(url: string): string {
     .replace(/\/+$/, '');
 }
 
+export const DEFAULT_SUPABASE_URL = 'https://pclsxqgwaobaotovygyd.supabase.co';
+export const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_l-HoUIRQ8MrzgNeYLBJn8Q_USOC59I2';
+
 export function getSupabaseConfig(): { url: string; key: string } {
   const rawUrl =
     ((import.meta as unknown as { env?: Record<string, string> })?.env?.VITE_SUPABASE_URL) ||
@@ -34,9 +37,18 @@ export function getSupabaseConfig(): { url: string; key: string } {
     ((import.meta as unknown as { env?: Record<string, string> })?.env?.VITE_SUPABASE_ANON_KEY) ||
     (typeof process !== 'undefined' ? process.env?.VITE_SUPABASE_ANON_KEY : '') ||
     '';
+
+  const normalizedUrl = normalizeSupabaseUrl(rawUrl) || DEFAULT_SUPABASE_URL;
+  const trimmedKey = rawKey.trim();
+  // Si la clave no está configurada o contiene erróneamente una URL, usar la anon key del proyecto
+  const resolvedKey =
+    trimmedKey && trimmedKey.length > 15 && !/^https?:\/\//i.test(trimmedKey)
+      ? trimmedKey
+      : DEFAULT_SUPABASE_ANON_KEY;
+
   return {
-    url: normalizeSupabaseUrl(rawUrl),
-    key: rawKey.trim(),
+    url: normalizedUrl,
+    key: resolvedKey,
   };
 }
 
@@ -100,7 +112,7 @@ export interface SupabaseSyncResult {
 // Mappers camelCase (app) <-> snake_case (Supabase)
 // ============================================================================
 
-const toClienteRow = (c: Cliente) => ({
+export const toClienteRow = (c: Cliente) => ({
   id: c.id,
   nombre: c.nombre,
   razon_social: c.razonSocial,

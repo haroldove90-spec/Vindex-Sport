@@ -7,6 +7,8 @@ import {
   getSupabaseClient,
   isSupabaseConfigured,
   pushStoreToSupabase,
+  syncUpsertRow,
+  toClienteRow,
   toCotizacionRow,
   toPagoRow,
   toPedidoRow,
@@ -364,12 +366,24 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
             remotePedidos.forEach((p) => mergedMap.set(p.id, p));
             const mergedPedidos = Array.from(mergedMap.values());
 
+            const remoteClientes = remote.clientes || [];
+            const clientMap = new Map<string, Cliente>();
+            prev.clientes.forEach((c) => clientMap.set(c.id, c));
+            remoteClientes.forEach((c) => clientMap.set(c.id, c));
+            const mergedClientes = Array.from(clientMap.values());
+
+            const remotePagos = remote.pagos || [];
+            const pagoMap = new Map<string, Pago>();
+            prev.pagos.forEach((pag) => pagoMap.set(pag.id, pag));
+            remotePagos.forEach((pag) => pagoMap.set(pag.id, pag));
+            const mergedPagos = Array.from(pagoMap.values());
+
             return {
               config: remote.config || prev.config,
-              clientes: remoteHasAnyData ? remote.clientes || [] : prev.clientes,
+              clientes: remoteHasAnyData ? mergedClientes : prev.clientes,
               productos: remoteHasAnyData ? remote.productos || [] : prev.productos,
               pedidos: remoteHasAnyData ? mergedPedidos : prev.pedidos,
-              pagos: remoteHasAnyData ? remote.pagos || [] : prev.pagos,
+              pagos: remoteHasAnyData ? mergedPagos : prev.pagos,
               ventas: remoteHasAnyData ? remote.ventas || [] : prev.ventas,
               gastos: remoteHasAnyData ? remote.gastos || [] : prev.gastos,
               usuarios:
@@ -377,7 +391,18 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
             };
           });
 
-          // Si hay cotizaciones locales que aún no estaban en Supabase, enviarlas
+          // Si hay clientes o pedidos locales que aún no estaban en Supabase, enviarlos de inmediato
+          const remoteClientIds = new Set((remote.clientes || []).map((c) => c.id));
+          const missingClients = latestDataRef.current.clientes.filter(
+            (c) => !c.isSample && !remoteClientIds.has(c.id)
+          );
+          if (missingClients.length > 0) {
+            for (const mc of missingClients) {
+              void syncUpsertRow('clientes', toClienteRow(mc));
+            }
+          }
+
+          // Si hay cotizaciones o pedidos locales que aún no estaban en Supabase, enviarlos
           const remoteIds = new Set((remote.pedidos || []).map((p) => p.id));
           const missingQuotes = latestDataRef.current.pedidos.filter(
             (p) => (p.isCotizacion || p.folio.startsWith('C')) && !remoteIds.has(p.id)
@@ -388,6 +413,14 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
               void client
                 .from('cotizaciones')
                 .upsert(missingQuotes.map(toCotizacionRow), { onConflict: 'id' });
+            }
+          }
+          const missingOrders = latestDataRef.current.pedidos.filter(
+            (p) => !p.isCotizacion && !p.folio.startsWith('C') && !remoteIds.has(p.id)
+          );
+          if (missingOrders.length > 0) {
+            for (const mo of missingOrders) {
+              void syncUpsertRow('pedidos', toPedidoRow(mo));
             }
           }
         } else {
@@ -615,12 +648,17 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       ...prev,
       clientes: [created, ...prev.clientes],
     }));
+    void syncUpsertRow('clientes', toClienteRow(created));
     return created;
   };
 
   const updateCliente = (id: string, patch: Partial<Cliente>) => {
     setData((prev) => {
       const nextClientes = prev.clientes.map((c) => (c.id === id ? { ...c, ...patch } : c));
+      const target = nextClientes.find((c) => c.id === id);
+      if (target) {
+        void syncUpsertRow('clientes', toClienteRow(target));
+      }
       const newName = patch.nombre;
       if (!newName) {
         return { ...prev, clientes: nextClientes };
@@ -820,26 +858,27 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       isSample: false,
     };
 
+    let anticipoPago: Pago | null = null;
+    if (!isQuote && anticipoMonto > 0) {
+      anticipoPago = {
+        id: `pag-ant-${Date.now()}`,
+        fecha: pedido.fechaInicio || getLocalTodayIso(),
+        pedidoId: newPedId,
+        folio: newFolio,
+        clienteNombre: pedido.clienteNombre,
+        trabajo: pedido.tituloTrabajo,
+        tipo: anticipoMonto >= pedido.total ? 'Liquidación' : 'Anticipo',
+        metodo: metodoAnticipo,
+        monto: anticipoMonto,
+        saldoRestante: Math.max(0, pedido.total - anticipoMonto),
+        registradoPor: author,
+        isSample: false,
+      };
+    }
+
     setData((prev) => {
       const nextPedidos = [newPed, ...prev.pedidos];
-      let nextPagos = prev.pagos;
-      if (!isQuote && anticipoMonto > 0) {
-        const anticipoPago: Pago = {
-          id: `pag-ant-${Date.now()}`,
-          fecha: pedido.fechaInicio || getLocalTodayIso(),
-          pedidoId: newPedId,
-          folio: newFolio,
-          clienteNombre: pedido.clienteNombre,
-          trabajo: pedido.tituloTrabajo,
-          tipo: anticipoMonto >= pedido.total ? 'Liquidación' : 'Anticipo',
-          metodo: metodoAnticipo,
-          monto: anticipoMonto,
-          saldoRestante: Math.max(0, pedido.total - anticipoMonto),
-          registradoPor: author,
-          isSample: false,
-        };
-        nextPagos = [anticipoPago, ...prev.pagos];
-      }
+      const nextPagos = anticipoPago ? [anticipoPago, ...prev.pagos] : prev.pagos;
       const synced = recalculateBalances(nextPedidos, nextPagos);
       return {
         ...prev,
@@ -861,6 +900,9 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
           }
         } else {
           await client.from('pedidos').upsert([toPedidoRow(newPed)], { onConflict: 'id' });
+        }
+        if (anticipoPago) {
+          await client.from('pagos').upsert([toPagoRow(anticipoPago)], { onConflict: 'id' });
         }
       })();
     }
@@ -1203,16 +1245,16 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const addPago = (pago: Omit<Pago, 'id' | 'saldoRestante'>) => {
+    const ped = data.pedidos.find((p) => p.id === pago.pedidoId);
+    const provisionalSaldo = ped ? Math.max(0, ped.total - (ped.pagado + pago.monto)) : 0;
+    const newPago: Pago = {
+      ...pago,
+      id: `pag-${Date.now()}`,
+      saldoRestante: provisionalSaldo,
+      registradoPor: pago.registradoPor || activeAuthorName,
+      isSample: false,
+    };
     setData((prev) => {
-      const ped = prev.pedidos.find((p) => p.id === pago.pedidoId);
-      const provisionalSaldo = ped ? Math.max(0, ped.total - (ped.pagado + pago.monto)) : 0;
-      const newPago: Pago = {
-        ...pago,
-        id: `pag-${Date.now()}`,
-        saldoRestante: provisionalSaldo,
-        registradoPor: pago.registradoPor || activeAuthorName,
-        isSample: false,
-      };
       const synced = recalculateBalances(prev.pedidos, [newPago, ...prev.pagos]);
       return {
         ...prev,
@@ -1220,6 +1262,14 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
         pagos: synced.pagos,
       };
     });
+    void syncUpsertRow('pagos', toPagoRow(newPago));
+    if (ped) {
+      const updatedPed: Pedido = { ...ped, pagado: ped.pagado + pago.monto };
+      void syncUpsertRow(
+        updatedPed.isCotizacion ? 'cotizaciones' : 'pedidos',
+        updatedPed.isCotizacion ? toCotizacionRow(updatedPed) : toPedidoRow(updatedPed)
+      );
+    }
   };
 
   const deletePagos = (ids: string[]) => {
@@ -1250,59 +1300,65 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const author = activeAuthorName;
     const today = getLocalTodayIso();
     const now = new Date().toISOString();
+    const ped = data.pedidos.find((p) => p.id === pedidoId);
+    if (!ped) return;
+
+    const safeMonto = Math.max(0, monto);
+    let newPago: Pago | null = null;
+
+    if (safeMonto > 0) {
+      newPago = {
+        id: `pag-liq-${Date.now()}`,
+        fecha: today,
+        pedidoId: ped.id,
+        folio: ped.folio,
+        clienteNombre: ped.clienteNombre,
+        trabajo: ped.tituloTrabajo,
+        tipo: ped.pagado + safeMonto >= ped.total ? 'Liquidación' : 'Abono',
+        metodo,
+        monto: safeMonto,
+        saldoRestante: Math.max(0, ped.total - (ped.pagado + safeMonto)),
+        registradoPor: author,
+        isSample: false,
+      };
+    }
+
+    const autoTexto =
+      safeMonto > 0
+        ? `Cobro registrado ($${safeMonto.toLocaleString('es-MX')} vía ${metodo}) y pedido entregado al cliente.`
+        : 'Pedido marcado como entregado al cliente.';
+
+    const entregaNote: AnotacionPedido = {
+      id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      texto: autoTexto,
+      autor: author,
+      rol: activeRole || 'admin',
+      modulo: activeModule,
+      fechaHora: now,
+      especial: false,
+      interna: false,
+    };
+
+    let updatedPedForSync: Pedido | null = null;
 
     setData((prev) => {
-      const ped = prev.pedidos.find((p) => p.id === pedidoId);
-      if (!ped) return prev;
+      const currentPed = prev.pedidos.find((p) => p.id === pedidoId);
+      if (!currentPed) return prev;
 
-      const safeMonto = Math.max(0, monto);
-      let nextPagos = prev.pagos;
-
-      if (safeMonto > 0) {
-        const newPago: Pago = {
-          id: `pag-liq-${Date.now()}`,
-          fecha: today,
-          pedidoId: ped.id,
-          folio: ped.folio,
-          clienteNombre: ped.clienteNombre,
-          trabajo: ped.tituloTrabajo,
-          tipo: ped.pagado + safeMonto >= ped.total ? 'Liquidación' : 'Abono',
-          metodo,
-          monto: safeMonto,
-          saldoRestante: Math.max(0, ped.total - (ped.pagado + safeMonto)),
-          registradoPor: author,
-          isSample: false,
-        };
-        nextPagos = [newPago, ...prev.pagos];
-      }
-
+      const nextPagos = newPago ? [newPago, ...prev.pagos] : prev.pagos;
       const nextPedidos = prev.pedidos.map((p) => {
         if (p.id !== pedidoId) return p;
         if (!marcarEntregado) return p;
 
-        const autoTexto =
-          safeMonto > 0
-            ? `Cobro registrado ($${safeMonto.toLocaleString('es-MX')} vía ${metodo}) y pedido entregado al cliente.`
-            : 'Pedido marcado como entregado al cliente.';
-
-        const entregaNote: AnotacionPedido = {
-          id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-          texto: autoTexto,
-          autor: author,
-          rol: activeRole || 'admin',
-          modulo: activeModule,
-          fechaHora: now,
-          especial: false,
-          interna: false,
-        };
-
-        return {
+        const updated: Pedido = {
           ...p,
           etapa: 'Entregado' as EtapaPedido,
           costuraEstado: 'Listo' as const,
           paquetes: p.cantidad,
           anotaciones: [entregaNote, ...(p.anotaciones || [])],
         };
+        updatedPedForSync = updated;
+        return updated;
       });
 
       const synced = recalculateBalances(nextPedidos, nextPagos);
@@ -1312,6 +1368,13 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
         pagos: synced.pagos,
       };
     });
+
+    if (newPago) {
+      void syncUpsertRow('pagos', toPagoRow(newPago));
+    }
+    if (updatedPedForSync) {
+      void syncUpsertRow('pedidos', toPedidoRow(updatedPedForSync));
+    }
   };
 
   const addVenta = (venta: Omit<VentaPos, 'id' | 'folio'>): VentaPos => {
