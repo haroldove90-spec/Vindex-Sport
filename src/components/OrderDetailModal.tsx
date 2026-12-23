@@ -68,7 +68,8 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
   const [cobroMetodo, setCobroMetodo] = useState<Pago['metodo']>('Efectivo');
   const [cobroTipo, setCobroTipo] = useState<Pago['tipo']>('Abono');
   const [cobroFecha, setCobroFecha] = useState<string>(getLocalTodayIso());
-  const [cobroEntregar, setCobroEntregar] = useState<boolean>(true);
+  const [cobroEntregar, setCobroEntregar] = useState<boolean>(false);
+  const [paymentFeedback, setPaymentFeedback] = useState<string | null>(null);
   const [pagoToDelete, setPagoToDelete] = useState<Pago | null>(null);
   const [showMetricas, setShowMetricas] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
@@ -187,7 +188,8 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
     setCobroMetodo('Efectivo');
     setCobroTipo(tipo);
     setCobroFecha(getLocalTodayIso());
-    setCobroEntregar(montoInicial >= saldo && saldo > 0);
+    setCobroEntregar(false);
+    setPaymentFeedback(null);
     setShowCobroForm(true);
   };
 
@@ -200,21 +202,29 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
     if (cobroEntregar && parsedMonto >= saldo) {
       liquidarYEntregarPedido(order.id, parsedMonto, cobroMetodo, true);
     } else {
-      addPago({
-        pedidoId: order.id,
-        folio: `AB-${Date.now().toString().slice(-4)}`,
-        clienteNombre: order.clienteNombre,
-        trabajo: order.tituloTrabajo || order.productoNombre,
-        tipo: cobroTipo,
-        metodo: cobroMetodo,
-        monto: parsedMonto,
-        fecha: cobroFecha || getLocalTodayIso(),
-        registradoPor: activeAuthorName || 'admin',
-      });
+      if (parsedMonto > 0) {
+        addPago({
+          pedidoId: order.id,
+          folio: order.folio,
+          clienteNombre: order.clienteNombre,
+          trabajo: order.tituloTrabajo || order.productoNombre,
+          tipo: cobroTipo,
+          metodo: cobroMetodo,
+          monto: parsedMonto,
+          fecha: cobroFecha || getLocalTodayIso(),
+          registradoPor: activeAuthorName || 'admin',
+        });
+      }
       if (cobroEntregar) {
         cambiarEtapaPedido(order.id, 'Entregado');
       }
     }
+
+    setPaymentFeedback(
+      parsedMonto > 0
+        ? `¡Pago de ${formatCurrency(parsedMonto)} registrado con éxito! Folio: ${order.folio}.`
+        : 'Pedido actualizado.'
+    );
     setShowCobroForm(false);
   };
 
@@ -364,6 +374,22 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
             </div>
 
             {/* Quick Balance Collection & Delivery Action Bar (Only for admin and ventas) */}
+            {paymentFeedback && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex items-center justify-between gap-2 shadow-2xs animate-in fade-in">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>{paymentFeedback}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPaymentFeedback(null)}
+                  className="text-emerald-700 hover:text-emerald-900 text-xs font-bold px-1.5 py-0.5 rounded cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+
             {canEditStage && canViewPrices && (
               <div className="p-3.5 rounded-xl border border-neutral-200 bg-white space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">

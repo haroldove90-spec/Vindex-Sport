@@ -177,11 +177,7 @@ function recalculateBalances(
     if (totalPagadoByPedido.has(ped.id)) {
       return { ...ped, pagado: totalPagadoByPedido.get(ped.id)! };
     }
-    // Si el pedido no tiene ningún pago en la tabla, el pagado real es 0
-    const hadAnyPago = pagos.some((p) => p.pedidoId === ped.id);
-    if (!hadAnyPago && ped.pagado > 0) {
-      return { ...ped, pagado: 0 };
-    }
+    // Preservar siempre el pagado registrado en el pedido
     return ped;
   });
 
@@ -1254,6 +1250,12 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       registradoPor: pago.registradoPor || activeAuthorName,
       isSample: false,
     };
+
+    const syncedOutside = recalculateBalances(data.pedidos, [newPago, ...data.pagos]);
+    const targetPed =
+      syncedOutside.pedidos.find((p) => p.id === pago.pedidoId) ||
+      (ped ? { ...ped, pagado: ped.pagado + pago.monto } : null);
+
     setData((prev) => {
       const synced = recalculateBalances(prev.pedidos, [newPago, ...prev.pagos]);
       return {
@@ -1262,12 +1264,13 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
         pagos: synced.pagos,
       };
     });
+
     void syncUpsertRow('pagos', toPagoRow(newPago));
-    if (ped) {
-      const updatedPed: Pedido = { ...ped, pagado: ped.pagado + pago.monto };
+    if (targetPed) {
+      const isQuote = targetPed.isCotizacion || targetPed.folio.startsWith('C');
       void syncUpsertRow(
-        updatedPed.isCotizacion ? 'cotizaciones' : 'pedidos',
-        updatedPed.isCotizacion ? toCotizacionRow(updatedPed) : toPedidoRow(updatedPed)
+        isQuote ? 'cotizaciones' : 'pedidos',
+        isQuote ? toCotizacionRow(targetPed) : toPedidoRow(targetPed)
       );
     }
   };
@@ -1295,7 +1298,7 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     pedidoId: string,
     monto: number,
     metodo: Pago['metodo'],
-    marcarEntregado = true
+    marcarEntregado = false
   ) => {
     const author = activeAuthorName;
     const today = getLocalTodayIso();
@@ -1325,7 +1328,7 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
     const autoTexto =
       safeMonto > 0
-        ? `Cobro registrado ($${safeMonto.toLocaleString('es-MX')} vía ${metodo}) y pedido entregado al cliente.`
+        ? `Cobro registrado ($${safeMonto.toLocaleString('es-MX')} vía ${metodo})${marcarEntregado ? ' y pedido entregado al cliente.' : ' a cuenta.'}`
         : 'Pedido marcado como entregado al cliente.';
 
     const entregaNote: AnotacionPedido = {
@@ -1339,7 +1342,18 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       interna: false,
     };
 
-    let updatedPedForSync: Pedido | null = null;
+    const updatedPed: Pedido = {
+      ...ped,
+      pagado: Math.min(ped.total, ped.pagado + safeMonto),
+      ...(marcarEntregado
+        ? {
+            etapa: 'Entregado' as EtapaPedido,
+            costuraEstado: 'Listo' as const,
+            paquetes: ped.cantidad,
+            anotaciones: [entregaNote, ...(ped.anotaciones || [])],
+          }
+        : {}),
+    };
 
     setData((prev) => {
       const currentPed = prev.pedidos.find((p) => p.id === pedidoId);
@@ -1348,20 +1362,22 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
       const nextPagos = newPago ? [newPago, ...prev.pagos] : prev.pagos;
       const nextPedidos = prev.pedidos.map((p) => {
         if (p.id !== pedidoId) return p;
-        if (!marcarEntregado) return p;
-
-        const updated: Pedido = {
+        return {
           ...p,
-          etapa: 'Entregado' as EtapaPedido,
-          costuraEstado: 'Listo' as const,
-          paquetes: p.cantidad,
-          anotaciones: [entregaNote, ...(p.anotaciones || [])],
+          pagado: Math.min(p.total, p.pagado + safeMonto),
+          ...(marcarEntregado
+            ? {
+                etapa: 'Entregado' as EtapaPedido,
+                costuraEstado: 'Listo' as const,
+                paquetes: p.cantidad,
+                anotaciones: [entregaNote, ...(p.anotaciones || [])],
+              }
+            : {}),
         };
-        updatedPedForSync = updated;
-        return updated;
       });
 
       const synced = recalculateBalances(nextPedidos, nextPagos);
+
       return {
         ...prev,
         pedidos: synced.pedidos,
@@ -1372,9 +1388,11 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     if (newPago) {
       void syncUpsertRow('pagos', toPagoRow(newPago));
     }
-    if (updatedPedForSync) {
-      void syncUpsertRow('pedidos', toPedidoRow(updatedPedForSync));
-    }
+    const isQuote = updatedPed.isCotizacion || updatedPed.folio.startsWith('C');
+    void syncUpsertRow(
+      isQuote ? 'cotizaciones' : 'pedidos',
+      isQuote ? toCotizacionRow(updatedPed) : toPedidoRow(updatedPed)
+    );
   };
 
   const addVenta = (venta: Omit<VentaPos, 'id' | 'folio'>): VentaPos => {

@@ -48,7 +48,7 @@ export const PedidosView: React.FC = () => {
   const now = new Date();
   const [activeSection, setActiveSection] = useState<'pedidos' | 'cotizaciones'>('pedidos');
   const [search, setSearch] = useState('');
-  const [hideDelivered, setHideDelivered] = useState(true);
+  const [hideDelivered, setHideDelivered] = useState(false);
   const [viewMode, setViewMode] = useState<'calendar' | 'list'>('calendar');
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth());

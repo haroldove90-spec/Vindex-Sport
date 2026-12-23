@@ -500,7 +500,13 @@ export async function fetchStoreFromSupabase(
 
   const combinedMap = new Map<string, Pedido>();
   mappedPedidos.forEach((p) => combinedMap.set(p.id, p));
-  mappedCotizaciones.forEach((c) => combinedMap.set(c.id, c));
+  mappedCotizaciones.forEach((c) => {
+    const existing = combinedMap.get(c.id);
+    if (existing && !existing.isCotizacion && !existing.folio.startsWith('C')) {
+      return;
+    }
+    combinedMap.set(c.id, c);
+  });
   result.pedidos = Array.from(combinedMap.values());
 
   if (pagos) result.pagos = pagos.map(fromPagoRow);
