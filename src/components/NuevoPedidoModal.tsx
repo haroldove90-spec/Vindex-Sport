@@ -980,29 +980,6 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
                       className="w-full px-3.5 py-2.5 rounded-2xl border border-neutral-300 text-xs font-medium text-[#282829] placeholder:text-neutral-400 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 bg-white shadow-2xs resize-y"
                     />
                   </div>
-
-                  {/* Acceso rápido a relación Cocktail-Palmas */}
-                  <div className="p-2.5 bg-blue-50/70 rounded-2xl border border-blue-200 flex items-center justify-between text-xs">
-                    <span className="text-blue-900 font-semibold">¿Usar relación Cocktail-Palmas 2027?</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setForm((prev) => ({
-                          ...prev,
-                          tituloTrabajo: 'UNIFORMES COCKTAIL-PALMAS 2027',
-                          cantidad: 60,
-                          precioUnitario: 380,
-                          tallasResumen:
-                            'Campo: 53 (M:9, L:27, XL:12, XXL:5) · Portero: 3 · Adic: 4 (Total: 60)',
-                          especificaciones:
-                            'Relación oficial de 60 prendas según reporte de tallas, números y nombres.',
-                        }));
-                      }}
-                      className="px-2.5 py-1 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] cursor-pointer"
-                    >
-                      Cargar 60 prendas
-                    </button>
-                  </div>
                 </div>
               </div>
 
