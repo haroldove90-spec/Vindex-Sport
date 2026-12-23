@@ -25,6 +25,7 @@ import {
   getLocalDateOffsetIso,
   getLocalTodayIso,
 } from '../utils/formatters';
+import { compressImageFile } from '../utils/imageCompressor';
 
 export interface UploadedFileItem {
   id: string;
@@ -195,52 +196,34 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
         );
       }, 85);
 
-      reader.onprogress = (e) => {
-        if (e.lengthComputable && e.total > 0) {
-          const nativePercent = Math.min(95, Math.round((e.loaded / e.total) * 95));
-          setUploadTasks((prev) =>
-            prev.map((t) =>
-              t.id === taskId && t.status === 'uploading'
-                ? { ...t, progress: Math.max(t.progress, nativePercent) }
-                : t
-            )
-          );
-        }
-      };
+      compressImageFile(file)
+        .then((result) => {
+          clearInterval(progressTimer);
+          if (result) {
+            setUploadTasks((prev) =>
+              prev.map((t) => (t.id === taskId ? { ...t, progress: 100, status: 'completed' } : t))
+            );
 
-      reader.onload = (e) => {
-        clearInterval(progressTimer);
-        const result = e.target?.result as string;
-        if (result) {
-          // Marcar al 100% completado
-          setUploadTasks((prev) =>
-            prev.map((t) => (t.id === taskId ? { ...t, progress: 100, status: 'completed' } : t))
-          );
+            setUploadedImages((prev) => [
+              ...prev,
+              {
+                id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                name: file.name,
+                dataUrl: result,
+                size: sizeFormatted,
+                type: file.type || 'image/png',
+              },
+            ]);
 
-          setUploadedImages((prev) => [
-            ...prev,
-            {
-              id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-              name: file.name,
-              dataUrl: result,
-              size: sizeFormatted,
-              type: file.type || 'image/png',
-            },
-          ]);
-
-          // Desvanecer notificación de progreso tras 3.5 segundos
-          setTimeout(() => {
-            setUploadTasks((prev) => prev.filter((t) => t.id !== taskId));
-          }, 3500);
-        }
-      };
-
-      reader.onerror = () => {
-        clearInterval(progressTimer);
-        setUploadTasks((prev) => prev.filter((t) => t.id !== taskId));
-      };
-
-      reader.readAsDataURL(file);
+            setTimeout(() => {
+              setUploadTasks((prev) => prev.filter((t) => t.id !== taskId));
+            }, 3500);
+          }
+        })
+        .catch(() => {
+          clearInterval(progressTimer);
+          setUploadTasks((prev) => prev.filter((t) => t.id !== taskId));
+        });
     });
   };
 

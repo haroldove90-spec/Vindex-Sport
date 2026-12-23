@@ -339,29 +339,27 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     (async () => {
       const { data: remote, errors } = await fetchStoreFromSupabase(initial.cleared);
       if (cancelled) return;
-      if (errors.length > 0) {
-        const hasPermissionError = errors.some(
-          (e) => e.toLowerCase().includes('permission denied') || e.includes('42501')
-        );
+      const remoteHasAnyData =
+        Boolean(remote) &&
+        ((remote?.clientes?.length || 0) > 0 ||
+          (remote?.productos?.length || 0) > 0 ||
+          (remote?.pedidos?.length || 0) > 0 ||
+          (remote?.pagos?.length || 0) > 0 ||
+          (remote?.ventas?.length || 0) > 0 ||
+          (remote?.gastos?.length || 0) > 0 ||
+          Boolean(remote?.config));
+
+      if (remote && (remoteHasAnyData || remote.config)) {
+        skipNextPushRef.current = true;
         setLastSyncResult({
-          ok: false,
-          message: hasPermissionError
-            ? 'Supabase rechazó el acceso por falta de permisos GRANT en las tablas. Ejecuta los GRANT en SQL Editor.'
-            : 'No se pudo leer Supabase (verifica el SQL y permisos).',
+          ok: errors.length === 0,
+          message:
+            errors.length === 0
+              ? 'Datos sincronizados correctamente con Supabase.'
+              : `Datos cargados parcialmente (${errors.join(', ')}).`,
           errors,
         });
-        skipNextPushRef.current = false;
-      } else if (remote) {
-        const remoteHasAnyData =
-          (remote.clientes?.length || 0) > 0 ||
-          (remote.productos?.length || 0) > 0 ||
-          (remote.pedidos?.length || 0) > 0 ||
-          (remote.pagos?.length || 0) > 0 ||
-          (remote.ventas?.length || 0) > 0 ||
-          (remote.gastos?.length || 0) > 0;
-        if (remoteHasAnyData || remote.config) {
-          skipNextPushRef.current = true;
-          setData((prev) => {
+        setData((prev) => {
             const remotePedidos = remote.pedidos || [];
             const mergedMap = new Map<string, Pedido>();
             prev.pedidos.forEach((p) => mergedMap.set(p.id, p));
@@ -425,9 +423,20 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
               void syncUpsertRow('pedidos', toPedidoRow(mo));
             }
           }
-        } else {
-          skipNextPushRef.current = false;
-        }
+        } else if (errors.length > 0) {
+        const hasPermissionError = errors.some(
+          (e) => e.toLowerCase().includes('permission denied') || e.includes('42501')
+        );
+        setLastSyncResult({
+          ok: false,
+          message: hasPermissionError
+            ? 'Supabase rechazó el acceso por falta de permisos GRANT en las tablas. Ejecuta los GRANT en SQL Editor.'
+            : 'No se pudo leer Supabase (verifica el SQL y permisos).',
+          errors,
+        });
+        skipNextPushRef.current = false;
+      } else {
+        skipNextPushRef.current = false;
       }
       supabaseHydratedRef.current = true;
     })();

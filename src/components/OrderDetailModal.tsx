@@ -33,6 +33,7 @@ import {
 } from '../utils/formatters';
 import { exportOrderPDF } from '../utils/pdfGenerator';
 import { shareOrderViaWhatsApp } from '../utils/whatsapp';
+import { compressImageFile } from '../utils/imageCompressor';
 
 const STAGES: EtapaPedido[] = [
   'Diseño',
@@ -96,7 +97,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
     setIsEditingSpecs(false);
   };
 
-  const handleAttachImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAttachImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!order || !e.target.files || e.target.files.length === 0) return;
     const file = e.target.files[0];
     const sizeFormatted =
@@ -111,7 +112,6 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
       status: 'uploading',
     });
 
-    const reader = new FileReader();
     const progressTimer = setInterval(() => {
       setOrderUploadProgress((prev) => {
         if (!prev || prev.status !== 'uploading') return prev;
@@ -120,24 +120,11 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
       });
     }, 85);
 
-    reader.onprogress = (ev) => {
-      if (ev.lengthComputable && ev.total > 0) {
-        const percent = Math.min(95, Math.round((ev.loaded / ev.total) * 95));
-        setOrderUploadProgress((prev) =>
-          prev ? { ...prev, progress: Math.max(prev.progress, percent) } : null
-        );
-      }
-    };
-
-    reader.onload = (ev) => {
+    try {
+      const dataUrl = await compressImageFile(file);
       clearInterval(progressTimer);
-      const dataUrl = ev.target?.result as string;
       const current = order.disenoArchivos || [];
-      const entry =
-        dataUrl && (file.type.startsWith('image/') || file.name.match(/\.(png|jpe?g|webp|svg)$/i))
-          ? dataUrl
-          : `Archivo: ${file.name}`;
-      const nextFiles = [...current, entry];
+      const nextFiles = [...current, dataUrl];
 
       setOrderUploadProgress({
         name: file.name,
@@ -154,14 +141,10 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
       setTimeout(() => {
         setOrderUploadProgress(null);
       }, 2500);
-    };
-
-    reader.onerror = () => {
+    } catch {
       clearInterval(progressTimer);
       setOrderUploadProgress(null);
-    };
-
-    reader.readAsDataURL(file);
+    }
     e.target.value = '';
   };
 

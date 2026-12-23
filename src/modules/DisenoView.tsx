@@ -28,6 +28,7 @@ import {
   getLocalTodayIso,
   isPrintableTecnica,
 } from '../utils/formatters';
+import { compressImageFile } from '../utils/imageCompressor';
 
 export const DisenoView: React.FC = () => {
   const { data, updatePedido, cambiarEtapaPedido, deletePedidos } = useVindexStore();
@@ -103,7 +104,7 @@ export const DisenoView: React.FC = () => {
     setArteLabel('');
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!arteModalOrder || !e.target.files || e.target.files.length === 0) return;
     const file = e.target.files[0];
     const sizeFormatted =
@@ -118,8 +119,6 @@ export const DisenoView: React.FC = () => {
       status: 'uploading',
     });
 
-    const reader = new FileReader();
-
     const progressTimer = setInterval(() => {
       setDisenoUploadProgress((prev) => {
         if (!prev || prev.status !== 'uploading') return prev;
@@ -128,24 +127,11 @@ export const DisenoView: React.FC = () => {
       });
     }, 85);
 
-    reader.onprogress = (ev) => {
-      if (ev.lengthComputable && ev.total > 0) {
-        const percent = Math.min(95, Math.round((ev.loaded / ev.total) * 95));
-        setDisenoUploadProgress((prev) =>
-          prev ? { ...prev, progress: Math.max(prev.progress, percent) } : null
-        );
-      }
-    };
-
-    reader.onload = (ev) => {
+    try {
+      const dataUrl = await compressImageFile(file);
       clearInterval(progressTimer);
-      const dataUrl = ev.target?.result as string;
       const currentFiles = arteModalOrder.disenoArchivos || [];
-      const entry =
-        dataUrl && (file.type.startsWith('image/') || file.name.match(/\.(png|jpe?g|webp|svg)$/i))
-          ? dataUrl
-          : `Archivo: ${file.name}`;
-      const nextFiles = [...currentFiles, entry];
+      const nextFiles = [...currentFiles, dataUrl];
 
       setDisenoUploadProgress({
         name: file.name,
@@ -167,14 +153,10 @@ export const DisenoView: React.FC = () => {
       setTimeout(() => {
         setDisenoUploadProgress(null);
       }, 2500);
-    };
-
-    reader.onerror = () => {
+    } catch {
       clearInterval(progressTimer);
       setDisenoUploadProgress(null);
-    };
-
-    reader.readAsDataURL(file);
+    }
     e.target.value = '';
   };
 

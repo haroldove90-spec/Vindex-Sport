@@ -464,32 +464,68 @@ export async function fetchStoreFromSupabase(
   const errors: string[] = [];
   const result: Partial<VindexStoreData> = {};
 
-  const queryTable = async (table: string) => {
-    const q = client.from(table).select('*');
-    const res = excludeSamples ? await q.eq('is_sample', false) : await q;
-    if (res.error) {
-      // If cotizaciones table is not created yet, don't fail, just return null
-      if (table === 'cotizaciones' && (res.error.code === 'PGRST205' || res.error.message?.includes('schema cache'))) {
+  const queryTable = async (table: string, retries = 1): Promise<Record<string, unknown>[] | null> => {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const q = client.from(table).select('*');
+        const res = excludeSamples ? await q.eq('is_sample', false) : await q;
+        if (!res.error) {
+          return (res.data || []) as Record<string, unknown>[];
+        }
+
+        // Table not found in schema cache (not created yet)
+        if (
+          table === 'cotizaciones' &&
+          (res.error.code === 'PGRST205' || res.error.message?.includes('schema cache'))
+        ) {
+          return null;
+        }
+
+        const isTimeout =
+          res.error.message?.toLowerCase().includes('timeout') ||
+          res.error.message?.toLowerCase().includes('canceling statement');
+
+        // Retry once on transient statement timeout
+        if (isTimeout && attempt < retries) {
+          await new Promise((r) => setTimeout(r, 600));
+          continue;
+        }
+
+        // If cotizaciones times out, treat gracefully as quotes are also kept in pedidos table
+        if (table === 'cotizaciones' && isTimeout) {
+          console.warn('[Supabase fetch] cotizaciones timeout; falling back to pedidos.');
+          return null;
+        }
+
+        errors.push(`${table}: ${res.error.message}`);
+        return null;
+      } catch (err) {
+        if (attempt < retries) {
+          await new Promise((r) => setTimeout(r, 600));
+          continue;
+        }
+        errors.push(`${table}: ${err instanceof Error ? err.message : 'Error desconocido'}`);
         return null;
       }
-      errors.push(`${table}: ${res.error.message}`);
-      return null;
     }
-    return (res.data || []) as Record<string, unknown>[];
+    return null;
   };
 
-  const [clientes, productos, pedidos, cotizaciones, pagos, ventas, gastos, usuarios, configRes] =
-    await Promise.all([
-      queryTable('clientes'),
-      queryTable('productos'),
-      queryTable('pedidos'),
-      queryTable('cotizaciones'),
-      queryTable('pagos'),
-      queryTable('ventas'),
-      queryTable('gastos'),
-      queryTable('usuarios'),
-      client.from('configuracion').select('*').eq('id', 'default').maybeSingle(),
-    ]);
+  // Run in two balanced batches to avoid connection pool saturation on free-tier Postgres
+  const [clientes, productos, usuarios, configRes] = await Promise.all([
+    queryTable('clientes'),
+    queryTable('productos'),
+    queryTable('usuarios'),
+    client.from('configuracion').select('*').eq('id', 'default').maybeSingle(),
+  ]);
+
+  const [pedidos, cotizaciones, pagos, ventas, gastos] = await Promise.all([
+    queryTable('pedidos'),
+    queryTable('cotizaciones'),
+    queryTable('pagos'),
+    queryTable('ventas'),
+    queryTable('gastos'),
+  ]);
 
   if (clientes) result.clientes = clientes.map(fromClienteRow);
   if (productos) result.productos = productos.map(fromProductoRow);
@@ -548,17 +584,34 @@ export async function pushStoreToSupabase(data: VindexStoreData): Promise<Supaba
 
   const errors: string[] = [];
 
-  const upsertTable = async (table: string, rows: Record<string, unknown>[]) => {
+  const upsertTable = async (table: string, rows: Record<string, unknown>[], retries = 1) => {
     if (rows.length === 0) return true;
-    const { error } = await client.from(table).upsert(rows, { onConflict: 'id' });
-    if (error) {
-      if (table === 'cotizaciones' && (error.code === 'PGRST205' || error.message?.includes('schema cache'))) {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const { error } = await client.from(table).upsert(rows, { onConflict: 'id' });
+        if (!error) return true;
+        if (table === 'cotizaciones' && (error.code === 'PGRST205' || error.message?.includes('schema cache'))) {
+          return false;
+        }
+        const isTimeout =
+          error.message?.toLowerCase().includes('timeout') ||
+          error.message?.toLowerCase().includes('canceling statement');
+        if (isTimeout && attempt < retries) {
+          await new Promise((r) => setTimeout(r, 600));
+          continue;
+        }
+        errors.push(`${table}: ${error.message}`);
+        return false;
+      } catch (err) {
+        if (attempt < retries) {
+          await new Promise((r) => setTimeout(r, 600));
+          continue;
+        }
+        errors.push(`${table}: ${err instanceof Error ? err.message : 'Error desconocido'}`);
         return false;
       }
-      errors.push(`${table}: ${error.message}`);
-      return false;
     }
-    return true;
+    return false;
   };
 
   const { error: cfgError } = await client
