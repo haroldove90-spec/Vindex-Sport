@@ -199,6 +199,11 @@ function loadInitialStore(): { store: VindexStoreData; cleared: boolean } {
       const normalizedPedidos = (parsed.pedidos || []).map((p) => ({
         ...p,
         anotaciones: Array.isArray(p.anotaciones) ? p.anotaciones : [],
+        disenoArchivos: (p.disenoArchivos || []).map((img) =>
+          typeof img === 'string' && img.length > 350000 && img.startsWith('data:image/')
+            ? 'Archivo: Referencia de diseño'
+            : img
+        ),
       }));
       const baseClientes = isCleared
         ? (parsed.clientes || []).filter((c) => !c.isSample)
@@ -285,6 +290,7 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const supabaseHydratedRef = useRef(false);
   const skipNextPushRef = useRef(false);
   const dirtyRef = useRef(false);
+  const isPushingRef = useRef(false);
   const latestDataRef = useRef(data);
 
   // Persistir sesión de autenticación y navegación activa
@@ -454,10 +460,16 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
     dirtyRef.current = true;
     const timer = window.setTimeout(async () => {
-      const res = await pushStoreToSupabase(data);
-      if (res.ok) dirtyRef.current = false;
-      setLastSyncResult(res);
-    }, 350);
+      if (isPushingRef.current) return;
+      isPushingRef.current = true;
+      try {
+        const res = await pushStoreToSupabase(data);
+        if (res.ok) dirtyRef.current = false;
+        setLastSyncResult(res);
+      } finally {
+        isPushingRef.current = false;
+      }
+    }, 1200);
     return () => window.clearTimeout(timer);
   }, [data]);
 

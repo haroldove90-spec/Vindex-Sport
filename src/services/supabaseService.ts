@@ -584,27 +584,34 @@ export async function pushStoreToSupabase(data: VindexStoreData): Promise<Supaba
 
   const errors: string[] = [];
 
-  const upsertTable = async (table: string, rows: Record<string, unknown>[], retries = 1) => {
-    if (rows.length === 0) return true;
+  const upsertChunk = async (table: string, chunk: Record<string, unknown>[], retries = 2) => {
+    if (chunk.length === 0) return true;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
-        const { error } = await client.from(table).upsert(rows, { onConflict: 'id' });
+        const { error } = await client.from(table).upsert(chunk, { onConflict: 'id' });
         if (!error) return true;
         if (table === 'cotizaciones' && (error.code === 'PGRST205' || error.message?.includes('schema cache'))) {
           return false;
         }
-        const isTimeout =
+        const isTransient =
           error.message?.toLowerCase().includes('timeout') ||
-          error.message?.toLowerCase().includes('canceling statement');
-        if (isTimeout && attempt < retries) {
-          await new Promise((r) => setTimeout(r, 600));
+          error.message?.toLowerCase().includes('canceling statement') ||
+          error.message?.toLowerCase().includes('fetch') ||
+          error.message?.toLowerCase().includes('network');
+        if (isTransient && attempt < retries) {
+          await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
           continue;
         }
         errors.push(`${table}: ${error.message}`);
         return false;
       } catch (err) {
-        if (attempt < retries) {
-          await new Promise((r) => setTimeout(r, 600));
+        const isTransient =
+          err instanceof Error &&
+          (err.message.toLowerCase().includes('fetch') ||
+            err.message.toLowerCase().includes('network') ||
+            err.message.toLowerCase().includes('timeout'));
+        if (isTransient && attempt < retries) {
+          await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
           continue;
         }
         errors.push(`${table}: ${err instanceof Error ? err.message : 'Error desconocido'}`);
@@ -612,6 +619,17 @@ export async function pushStoreToSupabase(data: VindexStoreData): Promise<Supaba
       }
     }
     return false;
+  };
+
+  const upsertTable = async (table: string, rows: Record<string, unknown>[], chunkSize = 12) => {
+    if (rows.length === 0) return true;
+    let allOk = true;
+    for (let i = 0; i < rows.length; i += chunkSize) {
+      const chunk = rows.slice(i, i + chunkSize);
+      const ok = await upsertChunk(table, chunk);
+      if (!ok) allOk = false;
+    }
+    return allOk;
   };
 
   const { error: cfgError } = await client
@@ -633,14 +651,18 @@ export async function pushStoreToSupabase(data: VindexStoreData): Promise<Supaba
     ? pedidosList
     : [...pedidosList, ...cotizacionesList];
 
+  // Run in two balanced batches to avoid overwhelming the Postgres pool
   await Promise.all([
     upsertTable('clientes', data.clientes.map(toClienteRow)),
     upsertTable('productos', data.productos.map(toProductoRow)),
+    upsertTable('usuarios', data.usuarios.map(toUsuarioRow)),
+  ]);
+
+  await Promise.all([
     upsertTable('pedidos', pedidosToUpsert.map(toPedidoRow)),
     upsertTable('pagos', data.pagos.map(toPagoRow)),
     upsertTable('ventas', data.ventas.map(toVentaRow)),
     upsertTable('gastos', data.gastos.map(toGastoRow)),
-    upsertTable('usuarios', data.usuarios.map(toUsuarioRow)),
   ]);
 
   if (errors.length > 0) {
