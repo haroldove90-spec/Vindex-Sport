@@ -15,10 +15,11 @@ import {
   Search,
   Trash2,
   UploadCloud,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { useVindexStore } from '../context/VindexStoreContext';
-import type { Pago, Pedido } from '../types/vindex';
+import type { Cliente, Pago, Pedido } from '../types/vindex';
 import {
   formatCurrency,
   getLocalDateOffsetIso,
@@ -58,13 +59,27 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
   sourceModule = 'pedidos',
   initialAsCotizacion = false,
 }) => {
-  const { data, activeRole, activeAuthorName, activeClientId, addPedido } = useVindexStore();
+  const { data, activeRole, activeAuthorName, activeClientId, addPedido, addCliente } = useVindexStore();
   const isClient = activeRole === 'cliente';
 
   const [step, setStep] = useState<1 | 2>(1);
   const [productSource, setProductSource] = useState<'catalogo' | 'especial'>('catalogo');
   const [clienteSearch, setClienteSearch] = useState('');
   const [showClienteResults, setShowClienteResults] = useState(false);
+
+  // Quick Client Registration Modal state
+  const [newClientModalOpen, setNewClientModalOpen] = useState(false);
+  const [newClientForm, setNewClientForm] = useState<{
+    nombre: string;
+    razonSocial: string;
+    celular: string;
+    categoria: Cliente['categoria'];
+  }>({
+    nombre: '',
+    razonSocial: 'Persona física',
+    celular: '',
+    categoria: 'Deportivo / Clubes',
+  });
 
   // File drag-and-drop / upload state
   const [uploadedImages, setUploadedImages] = useState<UploadedFileItem[]>([]);
@@ -315,11 +330,64 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
     setShowClienteResults(false);
   };
 
+  const openNewClientModal = (initialName = '') => {
+    setNewClientForm({
+      nombre: initialName.trim(),
+      razonSocial: 'Persona física',
+      celular: '',
+      categoria: 'Deportivo / Clubes',
+    });
+    setNewClientModalOpen(true);
+    setShowClienteResults(false);
+  };
+
+  const handleSaveNewClient = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newClientForm.nombre.trim()) return;
+
+    const created = addCliente({
+      nombre: newClientForm.nombre.trim(),
+      razonSocial: newClientForm.razonSocial.trim() || 'Persona física',
+      celular: newClientForm.celular.trim(),
+      categoria: newClientForm.categoria,
+      estado: 'Activo',
+      registradoPor: activeAuthorName || 'ventas',
+    });
+
+    handleSelectCliente(created);
+    setNewClientModalOpen(false);
+  };
+
   const handleSaveOrderOrQuote = (isCotizacion: boolean) => {
-    const cli = data.clientes.find((c) => c.id === form.clienteId) || {
-      id: 'cli-directo',
-      nombre: form.clienteNombre || clienteSearch || 'Cliente General',
-    };
+    const rawSearchName = (form.clienteNombre || clienteSearch).trim();
+    let cli = data.clientes.find(
+      (c) => c.id === form.clienteId || (rawSearchName && c.nombre.toLowerCase() === rawSearchName.toLowerCase())
+    );
+
+    // Si el cliente no existe aún en el catálogo y no es cliente externo, registrarlo automáticamente
+    if (!cli && rawSearchName && !isClient) {
+      cli = addCliente({
+        nombre: rawSearchName,
+        razonSocial: 'Persona física',
+        celular: '',
+        categoria: 'Deportivo / Clubes',
+        estado: 'Activo',
+        registradoPor: activeAuthorName || 'ventas',
+      });
+    }
+
+    if (!cli) {
+      cli = {
+        id: 'cli-directo',
+        nombre: rawSearchName || 'Cliente General',
+        razonSocial: '',
+        celular: '',
+        categoria: 'Deportivo / Clubes',
+        fechaRegistro: getLocalTodayIso(),
+        registradoPor: activeAuthorName || 'ventas',
+        estado: 'Activo',
+      };
+    }
 
     const prod = data.productos.find((p) => p.id === form.productoId);
     const tecnica = prod?.tecnica || 'Sublimación';
@@ -434,9 +502,22 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
 
                 {/* Cliente */}
                 <div className="relative">
-                  <label className="block text-xs font-bold text-neutral-700 mb-1.5">
-                    Cliente <span className="text-rose-500">*</span>
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-bold text-neutral-700">
+                      Cliente <span className="text-rose-500">*</span>
+                    </label>
+                    {!isClient && (
+                      <button
+                        type="button"
+                        onClick={() => openNewClientModal(clienteSearch)}
+                        className="inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-xl cursor-pointer transition-colors shadow-2xs"
+                        title="Registrar un nuevo cliente en el sistema"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>+ Registrar nuevo cliente</span>
+                      </button>
+                    )}
+                  </div>
                   <div className="relative">
                     <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
@@ -456,26 +537,64 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
                     />
                   </div>
 
+                  {/* Backdrop for closing autocomplete */}
+                  {showClienteResults && (
+                    <div
+                      className="fixed inset-0 z-20"
+                      onClick={() => setShowClienteResults(false)}
+                    />
+                  )}
+
                   {/* Autocomplete Dropdown */}
-                  {showClienteResults && matchingClientes.length > 0 && (
-                    <div className="absolute left-0 right-0 mt-1 bg-white border border-neutral-200 rounded-2xl shadow-xl z-30 max-h-48 overflow-y-auto divide-y divide-neutral-100 p-1">
+                  {showClienteResults && (
+                    <div className="absolute left-0 right-0 mt-1 bg-white border border-neutral-200 rounded-2xl shadow-xl z-30 max-h-56 overflow-y-auto divide-y divide-neutral-100 p-1.5">
+                      {!isClient && (
+                        <div
+                          onClick={() => openNewClientModal(clienteSearch)}
+                          className="p-2.5 hover:bg-rose-50 rounded-xl cursor-pointer flex items-center justify-between text-xs text-rose-600 font-bold transition-colors bg-rose-50/40 mb-1 border border-rose-100"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <UserPlus className="w-4 h-4 text-rose-600 shrink-0" />
+                            <span className="truncate">
+                              {clienteSearch.trim()
+                                ? `Registrar "${clienteSearch.trim()}" como nuevo cliente`
+                                : '+ Registrar un nuevo cliente'}
+                            </span>
+                          </div>
+                          <span className="text-[10px] bg-rose-100 text-rose-700 px-2 py-0.5 rounded-md font-semibold shrink-0">
+                            Nuevo
+                          </span>
+                        </div>
+                      )}
+
                       {matchingClientes.map((c) => (
                         <div
                           key={c.id}
                           onClick={() => handleSelectCliente(c)}
                           className="p-2.5 hover:bg-neutral-50 rounded-xl cursor-pointer flex items-center justify-between text-xs transition-colors"
                         >
-                          <div>
-                            <div className="font-bold text-[#282829]">{c.nombre}</div>
+                          <div className="min-w-0">
+                            <div className="font-bold text-[#282829] truncate">{c.nombre}</div>
                             {c.razonSocial && (
-                              <div className="text-[11px] text-neutral-400">{c.razonSocial}</div>
+                              <div className="text-[11px] text-neutral-400 truncate">{c.razonSocial}</div>
                             )}
                           </div>
-                          <span className="text-[11px] text-neutral-400 font-mono-num">
-                            {c.celular}
-                          </span>
+                          <div className="text-right shrink-0">
+                            <span className="text-[11px] text-neutral-500 font-mono-num block">
+                              {c.celular || 'Sin celular'}
+                            </span>
+                            <span className="text-[10px] text-neutral-400">
+                              {c.categoria}
+                            </span>
+                          </div>
                         </div>
                       ))}
+
+                      {matchingClientes.length === 0 && (
+                        <div className="p-3 text-center text-xs text-neutral-400">
+                          No se encontraron clientes existentes con "{clienteSearch}".
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1165,6 +1284,129 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
               className="max-h-[82vh] w-auto object-contain rounded-2xl"
               onClick={(e) => e.stopPropagation()}
             />
+          </div>
+        </div>
+      )}
+
+      {/* Quick Register New Client Modal */}
+      {newClientModalOpen && (
+        <div
+          className="fixed inset-0 z-60 bg-black/60 flex items-center justify-center p-4 backdrop-blur-xs animate-in fade-in duration-150"
+          onClick={() => setNewClientModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-3xl border border-neutral-200 shadow-2xl overflow-hidden p-6 space-y-4 animate-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center shadow-2xs">
+                  <UserPlus className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="font-display text-base font-bold text-[#282829]">
+                    Registrar nuevo cliente
+                  </h4>
+                  <p className="text-[11px] text-neutral-400">
+                    Se guardará en el catálogo y se seleccionará de inmediato.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNewClientModalOpen(false)}
+                className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveNewClient} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-neutral-700 mb-1">
+                  Nombre completo / Contacto <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  required
+                  autoFocus
+                  type="text"
+                  placeholder="Ej. Roberto Sánchez o Club Tigres"
+                  value={newClientForm.nombre}
+                  onChange={(e) =>
+                    setNewClientForm((prev) => ({ ...prev, nombre: e.target.value }))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 text-xs font-medium focus:outline-none focus:border-rose-500 bg-[#F8F9FA]/60"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-neutral-700 mb-1">
+                  Celular / WhatsApp (10 dígitos)
+                </label>
+                <input
+                  type="tel"
+                  placeholder="Ej. 9831234567"
+                  value={newClientForm.celular}
+                  onChange={(e) =>
+                    setNewClientForm((prev) => ({ ...prev, celular: e.target.value }))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 text-xs font-medium focus:outline-none focus:border-rose-500 bg-[#F8F9FA]/60 font-mono-num"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-neutral-700 mb-1">
+                  Razón social / Empresa (opcional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej. Comercializadora del Sureste S.A. o Persona física"
+                  value={newClientForm.razonSocial}
+                  onChange={(e) =>
+                    setNewClientForm((prev) => ({ ...prev, razonSocial: e.target.value }))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 text-xs font-medium focus:outline-none focus:border-rose-500 bg-[#F8F9FA]/60"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-neutral-700 mb-1">
+                  Categoría
+                </label>
+                <select
+                  value={newClientForm.categoria}
+                  onChange={(e) =>
+                    setNewClientForm((prev) => ({
+                      ...prev,
+                      categoria: e.target.value as Cliente['categoria'],
+                    }))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 text-xs font-semibold focus:outline-none focus:border-rose-500 bg-[#F8F9FA]/60"
+                >
+                  <option value="Deportivo / Clubes">Deportivo / Clubes</option>
+                  <option value="Moda / Textil">Moda / Textil</option>
+                  <option value="Corporativo">Corporativo</option>
+                  <option value="Escolar">Escolar</option>
+                </select>
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-neutral-100">
+                <button
+                  type="button"
+                  onClick={() => setNewClientModalOpen(false)}
+                  className="px-4 py-2.5 rounded-xl border border-neutral-200 bg-white text-xs font-semibold text-neutral-600 hover:bg-neutral-50 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>Guardar y seleccionar</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
