@@ -50,7 +50,7 @@ interface OrderDetailModalProps {
   onClose: () => void;
 }
 
-export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClose }) => {
+export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order: initialOrder, onClose }) => {
   const {
     data,
     activeRole,
@@ -62,6 +62,11 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
     addPago,
     deletePago,
   } = useVindexStore();
+
+  const order = useMemo(
+    () => (initialOrder?.id ? data.pedidos.find((p) => p.id === initialOrder.id) || initialOrder : initialOrder),
+    [data.pedidos, initialOrder]
+  );
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [remisionOpen, setRemisionOpen] = useState(false);
   const [showCobroForm, setShowCobroForm] = useState(false);
@@ -153,18 +158,29 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
     () =>
       orderId
         ? data.pagos
-            .filter((p) => p.pedidoId === orderId)
+            .filter(
+              (p) =>
+                p.pedidoId === orderId ||
+                (p.folio && order.folio && p.folio === order.folio && p.clienteNombre === order.clienteNombre)
+            )
             .sort((a, b) => a.fecha.localeCompare(b.fecha))
         : [],
-    [data.pagos, orderId]
+    [data.pagos, orderId, order?.folio, order?.clienteNombre]
   );
+
+  const totalPagado = useMemo(() => {
+    if (orderPagos.length > 0) {
+      return orderPagos.reduce((sum, p) => sum + (Number(p.monto) || 0), 0);
+    }
+    return Number(order?.pagado || 0);
+  }, [orderPagos, order?.pagado]);
 
   if (!order) return null;
 
   const isClient = activeRole === 'cliente';
   const canViewPrices = activeRole === 'admin' || activeRole === 'ventas';
   const canEditStage = !isClient;
-  const saldo = Math.max(0, order.total - order.pagado);
+  const saldo = Math.max(0, Number(order.total || 0) - totalPagado);
 
   const handleOpenCobro = (montoInicial: number, tipo: Pago['tipo'] = 'Abono') => {
     setCobroMonto(montoInicial);
@@ -234,7 +250,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                       c.id === order.clienteId ||
                       c.nombre.toLowerCase() === order.clienteNombre.toLowerCase()
                   );
-                  shareOrderViaWhatsApp({ order, cliente: cli, config: data.config });
+                  shareOrderViaWhatsApp({ order: { ...order, pagado: totalPagado }, cliente: cli, config: data.config });
                 }}
                 className="min-h-[36px] px-3 py-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-bold text-emerald-800 flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
                 title="Compartir comprobante por WhatsApp al cliente registrado"
@@ -245,7 +261,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
 
               <button
                 type="button"
-                onClick={() => exportOrderPDF(order, { config: data.config, pagos: data.pagos, canViewPrices })}
+                onClick={() => exportOrderPDF({ ...order, pagado: totalPagado }, { config: data.config, pagos: data.pagos, canViewPrices })}
                 className="min-h-[36px] px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
                 title={canViewPrices ? "Descargar comprobante en documento PDF" : "Descargar ficha técnica en PDF"}
               >
@@ -328,7 +344,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                   <div>
                     <div className="text-xs text-neutral-500">Financiero</div>
                     <div className="font-mono-num text-xs font-semibold text-[#282829]">
-                      Total {formatCurrency(order.total)} · Pagado {formatCurrency(order.pagado)}
+                      Total {formatCurrency(order.total)} · Pagado {formatCurrency(totalPagado)}
                     </div>
                   </div>
                   <div>
@@ -404,10 +420,10 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                     {saldo > 0 && (
                       <button
                         type="button"
-                        onClick={() => handleOpenCobro(Math.min(500, saldo), order.pagado === 0 ? 'Anticipo' : 'Abono')}
+                        onClick={() => handleOpenCobro(Math.min(500, saldo), totalPagado === 0 ? 'Anticipo' : 'Abono')}
                         className="px-3 py-2 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-[#282829] text-xs font-semibold cursor-pointer"
                       >
-                        {order.pagado === 0 ? '+ Registrar anticipo' : '+ Registrar abono'}
+                        {totalPagado === 0 ? '+ Registrar anticipo' : '+ Registrar abono'}
                       </button>
                     )}
                     {saldo === 0 && (
@@ -605,7 +621,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                 <div className="text-xs font-semibold text-neutral-500 mb-1.5 flex items-center justify-between">
                   <span>Historial de pagos y abonos registrados ({orderPagos.length})</span>
                   <span className="font-mono-num font-bold text-emerald-700">
-                    Total pagado: {formatCurrency(order.pagado)}
+                    Total pagado: {formatCurrency(totalPagado)}
                   </span>
                 </div>
                 {orderPagos.length > 0 ? (
@@ -870,7 +886,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
                       c.id === order.clienteId ||
                       c.nombre.toLowerCase() === order.clienteNombre.toLowerCase()
                   );
-                  shareOrderViaWhatsApp({ order, cliente: cli, config: data.config });
+                  shareOrderViaWhatsApp({ order: { ...order, pagado: totalPagado }, cliente: cli, config: data.config });
                 }}
                 className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
                 title="Compartir comprobante por WhatsApp al cliente registrado"
@@ -880,7 +896,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
               </button>
               <button
                 type="button"
-                onClick={() => exportOrderPDF(order, { config: data.config, pagos: data.pagos, canViewPrices })}
+                onClick={() => exportOrderPDF({ ...order, pagado: totalPagado }, { config: data.config, pagos: data.pagos, canViewPrices })}
                 className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
                 title={canViewPrices ? "Descargar comprobante en documento PDF" : "Descargar ficha técnica en PDF"}
               >
@@ -900,7 +916,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order, onClo
       </div>
 
       <RemisionTicketModal
-        order={remisionOpen ? order : null}
+        order={remisionOpen ? { ...order, pagado: totalPagado } : null}
         config={data.config}
         pagos={data.pagos}
         onClose={() => setRemisionOpen(false)}

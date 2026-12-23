@@ -21,28 +21,41 @@ interface RemisionTicketModalProps {
 }
 
 export const RemisionTicketModal: React.FC<RemisionTicketModalProps> = ({
-  order,
+  order: propOrder,
   config,
   pagos = [],
   onClose,
 }) => {
   const { data, activeRole } = useVindexStore();
-  if (!order) return null;
+  if (!propOrder) return null;
 
+  const order = data.pedidos.find((p) => p.id === propOrder.id) || propOrder;
   const canViewPrices = activeRole === 'admin' || activeRole === 'ventas';
 
   const cliente = data.clientes.find(
     (c) => c.id === order.clienteId || c.nombre.toLowerCase() === order.clienteNombre.toLowerCase()
   );
 
-  const saldo = Math.max(0, order.total - order.pagado);
-  const orderPagos = pagos
-    .filter((p) => p.pedidoId === order.id)
+  const allPagos = (pagos.length > 0 ? pagos : data.pagos) || [];
+  const orderPagos = allPagos
+    .filter(
+      (p) =>
+        p.pedidoId === order.id ||
+        (Boolean(p.folio && order.folio) &&
+          p.folio === order.folio &&
+          p.clienteNombre?.toLowerCase() === order.clienteNombre?.toLowerCase())
+    )
     .sort((a, b) => a.fecha.localeCompare(b.fecha));
+
+  const totalPagado = orderPagos.length > 0
+    ? orderPagos.reduce((acc, p) => acc + (Number(p.monto) || 0), 0)
+    : Number(order.pagado || 0);
+
+  const saldo = Math.max(0, Number(order.total || 0) - totalPagado);
 
   const handlePrint = () => {
     printTicketElement('vindex-ticket-printable', () => {
-      exportOrderPDF(order, { config, pagos, canViewPrices });
+      exportOrderPDF({ ...order, pagado: totalPagado }, { config, pagos: allPagos, canViewPrices });
     });
   };
 
@@ -212,7 +225,7 @@ export const RemisionTicketModal: React.FC<RemisionTicketModalProps> = ({
               <div className="flex justify-between text-neutral-600 pt-1 border-t border-neutral-200">
                 <span>Total pagado a la fecha:</span>
                 <span className="font-mono-num font-semibold text-emerald-700">
-                  {formatCurrency(order.pagado)}
+                  {formatCurrency(totalPagado)}
                 </span>
               </div>
 
@@ -277,7 +290,7 @@ export const RemisionTicketModal: React.FC<RemisionTicketModalProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => shareOrderViaWhatsApp({ order, cliente, config })}
+              onClick={() => shareOrderViaWhatsApp({ order: { ...order, pagado: totalPagado }, cliente, config })}
               className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
               title="Compartir comprobante por WhatsApp al cliente registrado"
             >
@@ -286,7 +299,7 @@ export const RemisionTicketModal: React.FC<RemisionTicketModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => exportOrderPDF(order, { config, pagos, canViewPrices })}
+              onClick={() => exportOrderPDF({ ...order, pagado: totalPagado }, { config, pagos: allPagos, canViewPrices })}
               className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
               title={canViewPrices ? "Descargar comprobante en documento PDF" : "Descargar ficha técnica en documento PDF"}
             >

@@ -161,15 +161,22 @@ function recalculateBalances(
   const recalculatedSaldoByPagoId = new Map<string, number>();
 
   for (const pago of ordered) {
-    const ped = pedidoMap.get(pago.pedidoId);
+    let ped = pedidoMap.get(pago.pedidoId);
+    if (!ped && pago.folio) {
+      ped = pedidos.find(
+        (p) =>
+          p.folio === pago.folio &&
+          (!pago.clienteNombre || p.clienteNombre.toLowerCase() === pago.clienteNombre.toLowerCase())
+      );
+    }
     if (!ped) {
       recalculatedSaldoByPagoId.set(pago.id, pago.tipo === 'Venta mostrador' ? 0 : pago.saldoRestante);
       continue;
     }
     const prevPaid = totalPagadoByPedido.get(ped.id) || 0;
-    const nextPaid = prevPaid + pago.monto;
+    const nextPaid = prevPaid + (Number(pago.monto) || 0);
     totalPagadoByPedido.set(ped.id, nextPaid);
-    recalculatedSaldoByPagoId.set(pago.id, Math.max(0, ped.total - nextPaid));
+    recalculatedSaldoByPagoId.set(pago.id, Math.max(0, Number(ped.total || 0) - nextPaid));
   }
 
   const nextPagos = pagos.map((p) => ({

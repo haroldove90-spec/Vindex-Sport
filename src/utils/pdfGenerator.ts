@@ -147,11 +147,11 @@ export function exportOrderPDF(order: Pedido, options: ExportPDFOptions = {}): v
 
   // Items / Job Specification Section
   const descColX = margin + 8;
-  const descColWidth = 236;
-  const tecnicaColX = margin + 252;
-  const tecnicaColWidth = 92;
-  const cantidadColX = margin + 356;
-  const cantidadColWidth = 65;
+  const descColWidth = 222;
+  const tecnicaColX = margin + 238;
+  const tecnicaColWidth = 84;
+  const cantidadColX = margin + 332;
+  const cantidadColWidth = 60;
   const importeColX = pageWidth - margin - 8;
 
   doc.setFillColor(40, 40, 41);
@@ -169,7 +169,7 @@ export function exportOrderPDF(order: Pedido, options: ExportPDFOptions = {}): v
   // Item Row with auto-wrapping to guarantee columns never collide
   const rawTitle = (order.tituloTrabajo || order.productoNombre || 'Trabajo personalizado').trim();
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
+  doc.setFontSize(8.5);
   const titleLines = doc.splitTextToSize(rawTitle, descColWidth);
 
   // Show secondary garment line only if it brings distinct useful context
@@ -177,7 +177,8 @@ export function exportOrderPDF(order: Pedido, options: ExportPDFOptions = {}): v
   const isDistinctProduct =
     Boolean(rawProduct) &&
     rawProduct.toLowerCase() !== rawTitle.toLowerCase() &&
-    !rawTitle.toLowerCase().includes(rawProduct.toLowerCase());
+    !rawTitle.toLowerCase().includes(rawProduct.toLowerCase()) &&
+    !rawProduct.toLowerCase().includes(rawTitle.toLowerCase());
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
@@ -186,7 +187,7 @@ export function exportOrderPDF(order: Pedido, options: ExportPDFOptions = {}): v
     : [];
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8);
   const tecnicaLines = doc.splitTextToSize(order.tecnica || 'Sublimación', tecnicaColWidth);
 
   const titleBlockHeight = titleLines.length * 11;
@@ -202,40 +203,40 @@ export function exportOrderPDF(order: Pedido, options: ExportPDFOptions = {}): v
   doc.line(margin, y + itemRowHeight, pageWidth - margin, y + itemRowHeight);
 
   // Render Col 1: Title & optional distinct product line
-  let textY = y + 14;
+  let textY = y + 13;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
+  doc.setFontSize(8.5);
   doc.setTextColor(40, 40, 41);
   doc.text(titleLines, descColX, textY);
 
   if (prendaLines.length > 0) {
-    textY += titleLines.length * 11 + 2;
+    const afterTitleY = textY + titleLines.length * 10.5 + 2;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(110, 110, 110);
-    doc.text(prendaLines, descColX, textY);
+    doc.text(prendaLines, descColX, afterTitleY);
   }
 
   // Render Col 2: Técnica
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8);
   doc.setTextColor(40, 40, 41);
-  doc.text(tecnicaLines, tecnicaColX, y + 14);
+  doc.text(tecnicaLines, tecnicaColX, y + 13);
 
   // Render Col 3: Cantidad
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
+  doc.setFontSize(8.5);
   doc.setTextColor(40, 40, 41);
-  doc.text(`${order.cantidad} pza(s)`, cantidadColX, y + 14);
+  doc.text(`${order.cantidad} pza(s)`, cantidadColX, y + 13);
 
   // Render Col 4: Importe or Estado
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
+  doc.setFontSize(9.5);
   doc.setTextColor(40, 40, 41);
   doc.text(
     canViewPrices ? formatCurrency(order.total) : order.etapa,
     importeColX,
-    y + 14,
+    y + 13,
     { align: 'right' }
   );
 
@@ -303,7 +304,17 @@ export function exportOrderPDF(order: Pedido, options: ExportPDFOptions = {}): v
   }
 
   // Financial or Technical Summary Box
-  const saldo = Math.max(0, order.total - order.pagado);
+  const linkedPagos = pagos.filter(
+    (p) =>
+      p.pedidoId === order.id ||
+      (Boolean(p.folio && order.folio) &&
+        p.folio === order.folio &&
+        p.clienteNombre?.toLowerCase() === order.clienteNombre?.toLowerCase())
+  );
+  const totalPagado = linkedPagos.length > 0
+    ? linkedPagos.reduce((acc, p) => acc + (Number(p.monto) || 0), 0)
+    : Number(order.pagado || 0);
+  const saldo = Math.max(0, Number(order.total || 0) - totalPagado);
   const financialBoxWidth = 240;
   const financialX = pageWidth - margin - financialBoxWidth;
 
@@ -330,11 +341,11 @@ export function exportOrderPDF(order: Pedido, options: ExportPDFOptions = {}): v
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(100, 100, 100);
-      doc.text('Anticipo / Pagado:', financialX + 12, y + 36);
+      doc.text('Total pagado a la fecha:', financialX + 12, y + 36);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9.5);
       doc.setTextColor(16, 185, 129); // emerald-600
-      doc.text(formatCurrency(order.pagado) + ' MXN', financialX + financialBoxWidth - 12, y + 36, {
+      doc.text(formatCurrency(totalPagado) + ' MXN', financialX + financialBoxWidth - 12, y + 36, {
         align: 'right',
       });
 
@@ -387,7 +398,7 @@ export function exportOrderPDF(order: Pedido, options: ExportPDFOptions = {}): v
   }
 
   // Payments breakdown table (for orders with registered payments)
-  const orderPagos = pagos.filter((p) => p.pedidoId === order.id);
+  const orderPagos = linkedPagos.sort((a, b) => a.fecha.localeCompare(b.fecha));
   if (canViewPrices && !isQuote && orderPagos.length > 0 && y < pageHeight - 140) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);

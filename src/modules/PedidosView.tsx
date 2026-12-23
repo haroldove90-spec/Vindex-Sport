@@ -462,57 +462,79 @@ export const PedidosView: React.FC = () => {
                   <span>Clic para ver remisión, cobrar saldo o actualizar etapa</span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[300px] overflow-y-auto">
-                  {filtered.map((ord) => (
-                    <button
-                      key={ord.id}
-                      type="button"
-                      onClick={() => setSelectedOrderId(ord.id)}
-                      className="p-3 rounded-2xl border border-neutral-200 hover:border-neutral-400 bg-white hover:bg-neutral-50/80 text-left transition-colors flex items-center justify-between gap-3 cursor-pointer shadow-2xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono-num font-bold text-xs text-[#282829]">
-                            {ord.folio}
-                          </span>
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${PEDIDO_STAGE_STYLE[ord.etapa]}`}
-                          >
-                            {ord.etapa}
-                          </span>
+                  {filtered.map((ord) => {
+                    const linked = (data.pagos || []).filter(
+                      (p) =>
+                        p.pedidoId === ord.id ||
+                        (Boolean(p.folio && ord.folio) &&
+                          p.folio === ord.folio &&
+                          p.clienteNombre?.toLowerCase() === ord.clienteNombre?.toLowerCase())
+                    );
+                    const cardPagado = linked.length > 0
+                      ? linked.reduce((sum, p) => sum + (Number(p.monto) || 0), 0)
+                      : Number(ord.pagado || 0);
+                    const cardTotal = Number(ord.total || 0);
+                    const cardSaldo = Math.max(0, cardTotal - cardPagado);
+
+                    return (
+                      <button
+                        key={ord.id}
+                        type="button"
+                        onClick={() => setSelectedOrderId(ord.id)}
+                        className="p-3 rounded-2xl border border-neutral-200 hover:border-neutral-400 bg-white hover:bg-neutral-50/80 text-left transition-colors flex items-center justify-between gap-3 cursor-pointer shadow-2xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono-num font-bold text-xs text-[#282829]">
+                              {ord.folio}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${PEDIDO_STAGE_STYLE[ord.etapa]}`}
+                            >
+                              {ord.etapa}
+                            </span>
+                          </div>
+                          <div className="text-xs font-bold text-[#282829] truncate mt-1">
+                            {ord.clienteNombre}
+                          </div>
+                          <div className="text-[11px] text-neutral-500 truncate">
+                            {ord.tituloTrabajo} · {ord.cantidad} pzas
+                          </div>
+                          <div className="text-[10px] text-neutral-400 mt-0.5">
+                            Entrega: {formatShortDate(ord.fechaEntrega)} ({ord.horaEntrega || '17:00'})
+                          </div>
                         </div>
-                        <div className="text-xs font-bold text-[#282829] truncate mt-1">
-                          {ord.clienteNombre}
+                        <div className="text-right shrink-0">
+                          {canViewPrices ? (
+                            <>
+                              <div className="font-mono-num text-sm font-bold text-[#282829]">
+                                {formatCurrency(cardTotal)}
+                              </div>
+                              <div className="text-[11px] text-emerald-700 font-semibold tabular-nums">
+                                Pagado: {formatCurrency(cardPagado)}
+                              </div>
+                              <div
+                                className={`text-[11px] tabular-nums font-semibold ${
+                                  cardSaldo > 0 ? 'text-rose-600' : 'text-emerald-700'
+                                }`}
+                              >
+                                {cardSaldo > 0 ? `Saldo: ${formatCurrency(cardSaldo)}` : '✓ Liquidado'}
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="text-xs font-bold text-[#282829]">
+                                {ord.tecnica}
+                              </div>
+                              <div className="text-[11px] text-neutral-500">
+                                {ord.tallasResumen || 'Tallas estándar'}
+                              </div>
+                            </>
+                          )}
                         </div>
-                        <div className="text-[11px] text-neutral-500 truncate">
-                          {ord.tituloTrabajo} · {ord.cantidad} pzas
-                        </div>
-                        <div className="text-[10px] text-neutral-400 mt-0.5">
-                          Entrega: {formatShortDate(ord.fechaEntrega)} ({ord.horaEntrega || '17:00'})
-                        </div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        {canViewPrices ? (
-                          <>
-                            <div className="font-mono-num text-sm font-bold text-[#282829]">
-                              {formatCurrency(ord.total)}
-                            </div>
-                            <div className="text-[11px] text-neutral-500 tabular-nums">
-                              Saldo {formatCurrency(Math.max(0, ord.total - ord.pagado))}
-                            </div>
-                          </>
-                        ) : (
-                          <>
-                            <div className="text-xs font-bold text-[#282829]">
-                              {ord.tecnica}
-                            </div>
-                            <div className="text-[11px] text-neutral-500">
-                              {ord.tallasResumen || 'Tallas estándar'}
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    </button>
-                  ))}
+                      </button>
+                    );
+                  })}
                 </div>
               </>
             )}

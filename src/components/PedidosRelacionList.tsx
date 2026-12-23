@@ -103,6 +103,22 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
   const filteredIds = useMemo(() => filtered.map((p) => p.id), [filtered]);
   const selection = useMultiSelect(filteredIds);
 
+  const getOrderFinancials = (ord: Pedido) => {
+    const linked = (data.pagos || []).filter(
+      (p) =>
+        p.pedidoId === ord.id ||
+        (Boolean(p.folio && ord.folio) &&
+          p.folio === ord.folio &&
+          p.clienteNombre?.toLowerCase() === ord.clienteNombre?.toLowerCase())
+    );
+    const pagado = linked.length > 0
+      ? linked.reduce((sum, p) => sum + (Number(p.monto) || 0), 0)
+      : Number(ord.pagado || 0);
+    const total = Number(ord.total || 0);
+    const saldo = Math.max(0, total - pagado);
+    return { total, pagado, saldo };
+  };
+
   const groupedByDay = useMemo(() => {
     if (sortMode === 'remision') return [];
     const map = new Map<string, Pedido[]>();
@@ -114,16 +130,16 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
     return Array.from(map.entries()).map(([iso, items]) => ({
       iso,
       label: iso === 'Sin fecha' ? 'Sin fecha asignada' : formatDayAndDate(iso),
-      totalDia: items.reduce((s, o) => s + o.total, 0),
-      saldoDia: items.reduce((s, o) => s + Math.max(0, o.total - o.pagado), 0),
-      piezasDia: items.reduce((s, o) => s + o.cantidad, 0),
+      totalDia: items.reduce((s, o) => s + Number(o.total || 0), 0),
+      saldoDia: items.reduce((s, o) => s + getOrderFinancials(o).saldo, 0),
+      piezasDia: items.reduce((s, o) => s + (Number(o.cantidad) || 0), 0),
       items,
       itemIds: items.map((o) => o.id),
     }));
-  }, [filtered, sortMode]);
+  }, [filtered, sortMode, data.pagos]);
 
-  const totalGeneral = filtered.reduce((s, o) => s + o.total, 0);
-  const saldoGeneral = filtered.reduce((s, o) => s + Math.max(0, o.total - o.pagado), 0);
+  const totalGeneral = filtered.reduce((s, o) => s + Number(o.total || 0), 0);
+  const saldoGeneral = filtered.reduce((s, o) => s + getOrderFinancials(o).saldo, 0);
 
   const handleExport = () => {
     const headers = [
@@ -161,7 +177,8 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
           o.etapa,
         ];
         if (canViewPrices) {
-          row.push(o.total, o.pagado, Math.max(0, o.total - o.pagado));
+          const fin = getOrderFinancials(o);
+          row.push(fin.total, fin.pagado, fin.saldo);
         }
         return row;
       })
@@ -172,7 +189,7 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
     const visibleNotes = (ord.anotaciones || []).filter((n) =>
       isClient ? !n.interna : true
     ).length;
-    const saldo = Math.max(0, ord.total - ord.pagado);
+    const { total, pagado, saldo } = getOrderFinancials(ord);
     const checked = !isClient && selection.isSelected(ord.id);
 
     return (
@@ -238,14 +255,14 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
         {canViewPrices && (
           <>
             <td className="py-3 px-3 text-right font-mono-num text-sm font-semibold text-[#282829] whitespace-nowrap">
-              {formatCurrency(ord.total)}
+              {formatCurrency(total)}
             </td>
-            <td className="py-3 px-3 text-right font-mono-num text-xs text-emerald-700 font-medium whitespace-nowrap">
-              {formatCurrency(ord.pagado)}
+            <td className="py-3 px-3 text-right font-mono-num text-xs text-emerald-700 font-semibold whitespace-nowrap">
+              {formatCurrency(pagado)}
             </td>
             <td className="py-3 px-3 text-right font-mono-num text-xs font-bold whitespace-nowrap">
-              <span className={saldo > 0 ? 'text-red-600' : 'text-emerald-700'}>
-                {saldo > 0 ? formatCurrency(saldo) : 'Liquidado'}
+              <span className={saldo > 0 ? 'text-rose-600' : 'text-emerald-700'}>
+                {saldo > 0 ? formatCurrency(saldo) : '✓ Liquidado'}
               </span>
             </td>
           </>
@@ -256,7 +273,7 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
         >
           <button
             type="button"
-            onClick={() => setTicketOrder(ord)}
+            onClick={() => setTicketOrder({ ...ord, pagado })}
             className="p-1.5 rounded-lg text-neutral-400 hover:text-[#282829] hover:bg-neutral-200/60 cursor-pointer transition-colors"
             title="Imprimir remisión"
           >
@@ -271,7 +288,7 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
     const visibleNotes = (ord.anotaciones || []).filter((n) =>
       isClient ? !n.interna : true
     ).length;
-    const saldo = Math.max(0, ord.total - ord.pagado);
+    const { total, pagado, saldo } = getOrderFinancials(ord);
     const checked = !isClient && selection.isSelected(ord.id);
 
     return (
@@ -335,17 +352,17 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
             {canViewPrices ? (
               <>
                 <div className="font-mono-num text-sm font-bold text-[#282829]">
-                  {formatCurrency(ord.total)}
+                  {formatCurrency(total)}
                 </div>
-                <div className="text-[11px] text-emerald-700 font-mono-num">
-                  Pagado {formatCurrency(ord.pagado)}
+                <div className="text-[11px] text-emerald-700 font-mono-num font-semibold">
+                  Pagado {formatCurrency(pagado)}
                 </div>
                 <div
                   className={`text-[11px] font-mono-num font-semibold ${
-                    saldo > 0 ? 'text-red-600' : 'text-emerald-700'
+                    saldo > 0 ? 'text-rose-600' : 'text-emerald-700'
                   }`}
                 >
-                  {saldo > 0 ? `Saldo ${formatCurrency(saldo)}` : 'Liquidado'}
+                  {saldo > 0 ? `Saldo ${formatCurrency(saldo)}` : '✓ Liquidado'}
                 </div>
               </>
             ) : (
