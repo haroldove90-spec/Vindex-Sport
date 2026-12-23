@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useVindexStore } from '../context/VindexStoreContext';
 import {
+  CANONICAL_MODULE_ORDER,
   MODULE_LABELS,
   ROLE_MAP,
   VINDEX_LOGO_FALLBACK,
@@ -38,10 +39,10 @@ import { PWAInstallModal } from './PWAInstallModal';
 const MODULE_ICONS: Record<ModuleId, React.FC<{ className?: string }>> = {
   dashboard: BarChart3,
   clientes: Users,
-  productos: Shirt,
   pedidos: Package,
   pagos: CreditCard,
   ventas: ShoppingBag,
+  productos: Shirt,
   usuarios: UserCog,
   diseno: Palette,
   por_imprimir: Printer,
@@ -73,7 +74,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   if (!activeRole) return null;
 
   const roleDef = ROLE_MAP[activeRole];
-  const allowedModules = effectiveRoleModules.length > 0 ? effectiveRoleModules : roleDef.modules;
+  const rawAllowed = effectiveRoleModules.length > 0 ? effectiveRoleModules : roleDef.modules;
+
+  // Garantizar el orden canónico con Productos debajo de Ventas
+  const allowedModules = [...rawAllowed].sort((a, b) => {
+    const idxA = CANONICAL_MODULE_ORDER.indexOf(a);
+    const idxB = CANONICAL_MODULE_ORDER.indexOf(b);
+    return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB);
+  });
 
   // Primary navigation modules vs footer items (Configuración)
   const mainNavModules = allowedModules.filter((m) => m !== 'configuracion');

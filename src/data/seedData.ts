@@ -12,10 +12,10 @@ export const ROLES_CONFIG: RoleDefinition[] = [
     modules: [
       'dashboard',
       'clientes',
-      'productos',
       'pedidos',
       'pagos',
       'ventas',
+      'productos',
       'usuarios',
       'diseno',
       'por_imprimir',
@@ -31,7 +31,7 @@ export const ROLES_CONFIG: RoleDefinition[] = [
   {
     id: 'ventas',
     name: 'Ventas',
-    modules: ['ventas', 'pedidos', 'clientes', 'productos', 'pagos'],
+    modules: ['clientes', 'pedidos', 'pagos', 'ventas', 'productos'],
     defaultModule: 'ventas',
   },
   {
@@ -60,13 +60,31 @@ export const ROLES_CONFIG: RoleDefinition[] = [
   },
 ];
 
+export const CANONICAL_MODULE_ORDER: ModuleId[] = [
+  'dashboard',
+  'clientes',
+  'pedidos',
+  'pagos',
+  'ventas',
+  'productos',
+  'usuarios',
+  'diseno',
+  'por_imprimir',
+  'impreso',
+  'sublimacion_corte',
+  'produccion_general',
+  'costura_empaque',
+  'gastos',
+  'configuracion',
+];
+
 export const MODULE_LABELS: Record<ModuleId, string> = {
   dashboard: 'Dashboard',
   clientes: 'Clientes',
-  productos: 'Productos',
   pedidos: 'Pedidos',
   pagos: 'Pagos',
   ventas: 'Ventas',
+  productos: 'Productos',
   usuarios: 'Usuarios',
   diseno: 'Diseño',
   por_imprimir: 'Por imprimir',
@@ -641,10 +659,10 @@ export const SAMPLE_DATA: VindexStoreData = {
       permisos: [
         'dashboard',
         'clientes',
-        'productos',
         'pedidos',
         'pagos',
         'ventas',
+        'productos',
         'usuarios',
         'diseno',
         'por_imprimir',
@@ -687,7 +705,7 @@ export const SAMPLE_DATA: VindexStoreData = {
       nombre: 'Diana Rejón',
       username: 'DIANA',
       rol: 'ventas',
-      permisos: ['clientes', 'productos', 'pedidos', 'pagos', 'ventas'],
+      permisos: ['clientes', 'pedidos', 'pagos', 'ventas', 'productos'],
       ultimoAcceso: '14 dic 2026, 8:43 a.m.',
       conectado: false,
       estado: 'Activo',
@@ -724,10 +742,10 @@ export const EMPTY_DATA: VindexStoreData = {
       permisos: [
         'dashboard',
         'clientes',
-        'productos',
         'pedidos',
         'pagos',
         'ventas',
+        'productos',
         'usuarios',
         'diseno',
         'por_imprimir',

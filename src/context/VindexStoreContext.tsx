@@ -1,5 +1,11 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { EMPTY_DATA, INITIAL_CONFIG, ROLE_MAP, SAMPLE_DATA } from '../data/seedData';
+import {
+  CANONICAL_MODULE_ORDER,
+  EMPTY_DATA,
+  INITIAL_CONFIG,
+  ROLE_MAP,
+  SAMPLE_DATA,
+} from '../data/seedData';
 import {
   clearSampleRecordsInSupabase,
   deleteRowsInSupabase,
@@ -539,7 +545,12 @@ export const VindexStoreProvider: React.FC<{ children: React.ReactNode }> = ({ c
     for (const u of matchingActiveUsers) {
       for (const mod of u.permisos) union.add(mod);
     }
-    return union.size > 0 ? Array.from(union) : baseModules;
+    const resolved = union.size > 0 ? Array.from(union) : baseModules;
+    return resolved.slice().sort((a, b) => {
+      const idxA = CANONICAL_MODULE_ORDER.indexOf(a);
+      const idxB = CANONICAL_MODULE_ORDER.indexOf(b);
+      return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB);
+    });
   }, [activeRole, data.usuarios]);
 
   const activeAuthorName = useMemo(() => {
