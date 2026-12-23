@@ -55,6 +55,7 @@ export const PedidosView: React.FC = () => {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [createAsCotizacion, setCreateAsCotizacion] = useState(false);
+  const [editingOrder, setEditingOrder] = useState<Pedido | null>(null);
 
   const selectedOrder: Pedido | null = useMemo(
     () => (selectedOrderId ? data.pedidos.find((p) => p.id === selectedOrderId) || null : null),
@@ -152,8 +153,9 @@ export const PedidosView: React.FC = () => {
 
         <CotizacionesView
           onBackToPedidos={() => setActiveSection('pedidos')}
-          onOpenNuevoPedido={(asCot) => {
+          onOpenNuevoPedido={(asCot, quoteToEdit) => {
             setCreateAsCotizacion(Boolean(asCot));
+            setEditingOrder(quoteToEdit || null);
             setCreateOpen(true);
           }}
           onSelectPedido={(id) => setSelectedOrderId(id)}
@@ -163,14 +165,27 @@ export const PedidosView: React.FC = () => {
           }}
         />
 
-        <OrderDetailModal order={selectedOrder} onClose={() => setSelectedOrderId(null)} />
+        <OrderDetailModal
+          order={selectedOrder}
+          onClose={() => setSelectedOrderId(null)}
+          onEditOrder={(ord) => {
+            setEditingOrder(ord);
+            setCreateAsCotizacion(Boolean(ord.isCotizacion));
+            setCreateOpen(true);
+          }}
+        />
 
         <NuevoPedidoModal
           open={createOpen}
-          onClose={() => setCreateOpen(false)}
+          onClose={() => {
+            setCreateOpen(false);
+            setEditingOrder(null);
+          }}
           sourceModule="pedidos"
           initialAsCotizacion={createAsCotizacion}
+          editingOrder={editingOrder}
           onCreated={(created) => {
+            setEditingOrder(null);
             if (created.isCotizacion) {
               setActiveSection('cotizaciones');
             } else {
@@ -285,6 +300,7 @@ export const PedidosView: React.FC = () => {
             <button
               type="button"
               onClick={() => {
+                setEditingOrder(null);
                 setCreateAsCotizacion(false);
                 setCreateOpen(true);
               }}
@@ -560,14 +576,27 @@ export const PedidosView: React.FC = () => {
         />
       )}
 
-      <OrderDetailModal order={selectedOrder} onClose={() => setSelectedOrderId(null)} />
+      <OrderDetailModal
+        order={selectedOrder}
+        onClose={() => setSelectedOrderId(null)}
+        onEditOrder={(ord) => {
+          setEditingOrder(ord);
+          setCreateAsCotizacion(Boolean(ord.isCotizacion));
+          setCreateOpen(true);
+        }}
+      />
 
       <NuevoPedidoModal
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          setCreateOpen(false);
+          setEditingOrder(null);
+        }}
         sourceModule="pedidos"
         initialAsCotizacion={createAsCotizacion}
+        editingOrder={editingOrder}
         onCreated={(created) => {
+          setEditingOrder(null);
           if (created.isCotizacion) {
             setActiveSection('cotizaciones');
           } else {

@@ -50,6 +50,7 @@ interface NuevoPedidoModalProps {
   defaultClienteId?: string;
   sourceModule?: 'pedidos' | 'ventas';
   initialAsCotizacion?: boolean;
+  editingOrder?: Pedido | null;
 }
 
 export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
@@ -59,8 +60,9 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
   defaultClienteId,
   sourceModule = 'pedidos',
   initialAsCotizacion = false,
+  editingOrder = null,
 }) => {
-  const { data, activeRole, activeAuthorName, activeClientId, addPedido, addCliente } = useVindexStore();
+  const { data, activeRole, activeAuthorName, activeClientId, addPedido, updatePedido, addCliente } = useVindexStore();
   const isClient = activeRole === 'cliente';
 
   const [step, setStep] = useState<1 | 2>(1);
@@ -111,13 +113,13 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
     clienteId: '',
     clienteNombre: '',
     tituloTrabajo: '',
-    categoria: 'Uniformes Deportivos / Clubes',
+    categoria: 'Playeras y Jerseys',
     productoId: '',
     productoNombre: '',
     variacion: 'Tallas surtidas (CH a XG)',
-    precioUnitario: 240,
-    cantidad: 15,
-    tallasResumen: 'CH: 3 · M: 6 · G: 4 · XG: 2',
+    precioUnitario: '',
+    cantidad: '',
+    tallasResumen: '',
     especificaciones: '',
     fechaPedido: getLocalTodayIso(),
     fechaEntrega: getLocalDateOffsetIso(5),
@@ -264,9 +266,55 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
     return () => window.removeEventListener('paste', handlePaste);
   }, [open]);
 
+  const [formError, setFormError] = useState('');
+
   useEffect(() => {
     if (!open) return;
     setStep(1);
+
+    if (editingOrder) {
+      const parsedQty = Number(editingOrder.cantidad) || 1;
+      const unitPrice =
+        parsedQty > 0
+          ? Math.round((Number(editingOrder.total || 0) / parsedQty) * 100) / 100
+          : Number(editingOrder.total || 0);
+
+      const matchedProd = data.productos.find((p) => p.id === editingOrder.productoId);
+
+      setForm({
+        clienteId: editingOrder.clienteId || '',
+        clienteNombre: editingOrder.clienteNombre || '',
+        tituloTrabajo: editingOrder.tituloTrabajo || '',
+        categoria: matchedProd?.categoria || 'Playeras y Jerseys',
+        productoId: editingOrder.productoId || '',
+        productoNombre: editingOrder.productoNombre || '',
+        variacion: 'Tallas surtidas (CH a XG)',
+        precioUnitario: unitPrice || '',
+        cantidad: editingOrder.cantidad || '',
+        tallasResumen: editingOrder.tallasResumen || '',
+        especificaciones: editingOrder.especificaciones || '',
+        fechaPedido: editingOrder.fechaInicio || getLocalTodayIso(),
+        fechaEntrega: editingOrder.fechaEntrega || getLocalDateOffsetIso(5),
+        horaEntrega: editingOrder.horaEntrega || '17:00',
+        anticipo: editingOrder.pagado || 0,
+        metodoAnticipo: 'Efectivo',
+        etapaInicial: (editingOrder.etapa as any) || 'Diseño',
+      });
+      setClienteSearch(editingOrder.clienteNombre || '');
+      setUploadedImages(
+        (editingOrder.disenoArchivos || []).map((url, idx) => ({
+          id: `img-edit-${idx}`,
+          name: `Archivo ${idx + 1}`,
+          dataUrl: url,
+          size: 'Guardado',
+          type: 'image/png',
+        }))
+      );
+      setUploadTasks([]);
+      setFormError('');
+      return;
+    }
+
     setUploadedImages([]);
     setUploadTasks([]);
 
@@ -274,26 +322,33 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
       ? data.clientes.find((c) => c.id === activeClientId)
       : defaultClienteId
       ? data.clientes.find((c) => c.id === defaultClienteId)
-      : data.clientes[0];
+      : undefined;
 
     const initialProd = data.productos[0];
 
-    setForm((prev) => ({
-      ...prev,
+    setForm({
       clienteId: initialCliente?.id || '',
       clienteNombre: initialCliente?.nombre || '',
-      categoria: initialProd?.categoria || 'Uniformes Deportivos / Clubes',
+      tituloTrabajo: '',
+      categoria: initialProd?.categoria || 'Playeras y Jerseys',
       productoId: initialProd?.id || '',
       productoNombre: initialProd?.nombre || '',
-      precioUnitario: initialProd?.precio || 240,
+      variacion: 'Tallas surtidas (CH a XG)',
+      precioUnitario: initialProd?.precio || '',
+      cantidad: '',
+      tallasResumen: '',
+      especificaciones: '',
       fechaPedido: getLocalTodayIso(),
       fechaEntrega: getLocalDateOffsetIso(5),
-    }));
+      horaEntrega: '17:00',
+      anticipo: 0,
+      metodoAnticipo: 'Efectivo',
+      etapaInicial: 'Diseño',
+    });
 
-    if (initialCliente) {
-      setClienteSearch(initialCliente.nombre);
-    }
-  }, [open, isClient, activeClientId, defaultClienteId, data.clientes, data.productos]);
+    setClienteSearch(initialCliente?.nombre || '');
+    setFormError('');
+  }, [open, editingOrder, isClient, activeClientId, defaultClienteId, data.clientes, data.productos]);
 
   if (!open) return null;
 
@@ -301,7 +356,7 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
   const parsedPrecio = typeof form.precioUnitario === 'number' ? form.precioUnitario : Number(form.precioUnitario) || 0;
   const parsedAnticipo = typeof form.anticipo === 'number' ? form.anticipo : Number(form.anticipo) || 0;
 
-  const totalCalculado = Math.max(1, parsedCantidad || 1) * Math.max(0, parsedPrecio || 0);
+  const totalCalculado = (parsedCantidad > 0 ? parsedCantidad : 0) * (parsedPrecio > 0 ? parsedPrecio : 0);
 
   const handleSelectCliente = (cli: { id: string; nombre: string }) => {
     setForm((prev) => ({
@@ -342,6 +397,16 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
   };
 
   const handleSaveOrderOrQuote = (isCotizacion: boolean) => {
+    if (!parsedCantidad || parsedCantidad <= 0) {
+      setFormError('Por favor ingresa la cantidad de prendas del pedido.');
+      return;
+    }
+    if (parsedPrecio < 0) {
+      setFormError('El precio unitario no puede ser negativo.');
+      return;
+    }
+
+    setFormError('');
     const rawSearchName = (form.clienteNombre || clienteSearch).trim();
     let cli = data.clientes.find(
       (c) => c.id === form.clienteId || (rawSearchName && c.nombre.toLowerCase() === rawSearchName.toLowerCase())
@@ -377,6 +442,36 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
     const finalTotal = totalCalculado;
     const finalAnticipo = isCotizacion ? 0 : parsedAnticipo;
     const fileUrls = uploadedImages.map((img) => img.dataUrl);
+
+    if (editingOrder) {
+      const patch: Partial<Pedido> = {
+        clienteId: cli.id,
+        clienteNombre: cli.nombre,
+        tituloTrabajo: form.tituloTrabajo.trim() || form.productoNombre || 'Trabajo personalizado',
+        productoId: form.productoId || editingOrder.productoId || 'prod-custom',
+        productoNombre: form.productoNombre || editingOrder.productoNombre || 'Prenda deportiva',
+        tecnica,
+        cantidad: Math.max(1, parsedCantidad || 1),
+        tallasResumen: form.tallasResumen,
+        especificaciones: form.especificaciones || 'Sin observaciones.',
+        fechaInicio: form.fechaPedido || editingOrder.fechaInicio || getLocalTodayIso(),
+        fechaEntrega: form.fechaEntrega || editingOrder.fechaEntrega,
+        horaEntrega: form.horaEntrega || editingOrder.horaEntrega || '17:00',
+        total: finalTotal,
+        disenosSubidos: fileUrls.length,
+        disenosRequeridos: Math.max(2, fileUrls.length),
+        disenoArchivos: fileUrls,
+      };
+
+      if (!isCotizacion) {
+        patch.pagado = finalAnticipo;
+      }
+
+      updatePedido(editingOrder.id, patch);
+      onClose();
+      onCreated?.({ ...editingOrder, ...patch });
+      return;
+    }
 
     const created = addPedido(
       {
@@ -427,41 +522,55 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
             </div>
             <div>
               <h3 className="font-display text-lg font-bold text-[#282829] tracking-tight">
-                {step === 1 ? 'Nuevo pedido' : 'Registrar anticipo'}
+                {editingOrder
+                  ? editingOrder.isCotizacion
+                    ? `Editar cotización · ${editingOrder.folio}`
+                    : `Editar pedido · ${editingOrder.folio}`
+                  : initialAsCotizacion
+                    ? 'Nueva cotización'
+                    : step === 1
+                      ? 'Nuevo pedido'
+                      : 'Registrar anticipo'}
               </h3>
               <p className="text-xs text-neutral-500">
-                {step === 1
-                  ? 'Llena los datos del trabajo y agrega sus productos.'
-                  : 'Define el anticipo inicial del pedido o déjalo en cero.'}
+                {editingOrder
+                  ? 'Modifica los productos, prendas, desglose de tallas o fechas.'
+                  : initialAsCotizacion
+                    ? 'Captura las prendas, tallas y precio para generar la cotización formal.'
+                    : step === 1
+                      ? 'Llena los datos del trabajo y agrega sus productos.'
+                      : 'Define el anticipo inicial del pedido o déjalo en cero.'}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
             {/* Step indicator pill */}
-            <div className="hidden sm:flex items-center gap-2 text-xs font-bold text-neutral-400 bg-neutral-100/80 px-3 py-1 rounded-full">
-              <span
-                className={`flex items-center gap-1.5 ${
-                  step === 1 ? 'text-rose-600 font-extrabold' : 'text-neutral-500'
-                }`}
-              >
-                <span className="w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center text-[10px]">
-                  1
+            {!editingOrder && (
+              <div className="hidden sm:flex items-center gap-2 text-xs font-bold text-neutral-400 bg-neutral-100/80 px-3 py-1 rounded-full">
+                <span
+                  className={`flex items-center gap-1.5 ${
+                    step === 1 ? 'text-rose-600 font-extrabold' : 'text-neutral-500'
+                  }`}
+                >
+                  <span className="w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center text-[10px]">
+                    1
+                  </span>
+                  <span>Pedido</span>
                 </span>
-                <span>Pedido</span>
-              </span>
-              <span className="text-neutral-300">——</span>
-              <span
-                className={`flex items-center gap-1.5 ${
-                  step === 2 ? 'text-rose-600 font-extrabold' : 'text-neutral-400'
-                }`}
-              >
-                <span className="w-5 h-5 rounded-full bg-neutral-200 text-neutral-600 flex items-center justify-center text-[10px]">
-                  2
+                <span className="text-neutral-300">——</span>
+                <span
+                  className={`flex items-center gap-1.5 ${
+                    step === 2 ? 'text-rose-600 font-extrabold' : 'text-neutral-400'
+                  }`}
+                >
+                  <span className="w-5 h-5 rounded-full bg-neutral-200 text-neutral-600 flex items-center justify-center text-[10px]">
+                    2
+                  </span>
+                  <span>Anticipo</span>
                 </span>
-                <span>Anticipo</span>
-              </span>
-            </div>
+              </div>
+            )}
 
             <button
               type="button"
@@ -472,6 +581,19 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
             </button>
           </div>
         </div>
+
+        {formError && (
+          <div className="mx-6 mt-3 p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center justify-between shrink-0">
+            <span>{formError}</span>
+            <button
+              type="button"
+              onClick={() => setFormError('')}
+              className="text-rose-500 hover:text-rose-700 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         {/* Form Body */}
         <div className="p-6 overflow-y-auto space-y-6">
@@ -779,22 +901,13 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
                     <div>
                       <label className="block text-xs font-bold text-neutral-700 mb-1.5">
-                        Cantidad de prendas
+                        Cantidad de prendas <span className="text-rose-600">*</span>
                       </label>
                       <input
                         type="number"
                         min={1}
-                        placeholder="1"
-                        value={form.cantidad === 0 ? '' : form.cantidad}
-                        onFocus={(e) => {
-                          e.target.select();
-                          if (form.cantidad === 0) setForm((prev) => ({ ...prev, cantidad: '' }));
-                        }}
-                        onBlur={() => {
-                          if (!form.cantidad || Number(form.cantidad) < 1) {
-                            setForm((prev) => ({ ...prev, cantidad: 1 }));
-                          }
-                        }}
+                        placeholder="Ej. 20"
+                        value={form.cantidad}
                         onChange={(e) => {
                           const val = e.target.value;
                           setForm((prev) => ({
@@ -808,23 +921,14 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
 
                     <div>
                       <label className="block text-xs font-bold text-neutral-700 mb-1.5">
-                        Precio unitario (MXN)
+                        Precio unitario (MXN) <span className="text-rose-600">*</span>
                       </label>
                       <input
                         type="number"
                         min={0}
                         step="0.01"
                         placeholder="0.00"
-                        value={form.precioUnitario === 0 ? '' : form.precioUnitario}
-                        onFocus={(e) => {
-                          e.target.select();
-                          if (form.precioUnitario === 0) setForm((prev) => ({ ...prev, precioUnitario: '' }));
-                        }}
-                        onBlur={() => {
-                          if (form.precioUnitario === '' || Number.isNaN(Number(form.precioUnitario))) {
-                            setForm((prev) => ({ ...prev, precioUnitario: 0 }));
-                          }
-                        }}
+                        value={form.precioUnitario}
                         onChange={(e) => {
                           const val = e.target.value;
                           setForm((prev) => ({
@@ -855,7 +959,7 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
                       type="text"
                       value={form.tallasResumen}
                       onChange={(e) => setForm({ ...form, tallasResumen: e.target.value })}
-                      placeholder="Ej. CH: 3 · M: 6 · G: 4 · XG: 2"
+                      placeholder="Ej. CH: 5 · M: 5 · G: 5 · XG: 5"
                       className="w-full px-3.5 py-2 rounded-2xl border border-neutral-200 text-xs font-medium bg-[#F8F9FA]/60"
                     />
                   </div>
@@ -1208,7 +1312,7 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
 
           {/* Action buttons */}
           <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto justify-end">
-            {step === 2 && (
+            {step === 2 && !editingOrder && (
               <button
                 type="button"
                 onClick={() => setStep(1)}
@@ -1218,31 +1322,48 @@ export const NuevoPedidoModal: React.FC<NuevoPedidoModalProps> = ({
               </button>
             )}
 
-            {/* BOTÓN: Guardar como cotización */}
-            <button
-              type="button"
-              onClick={() => handleSaveOrderOrQuote(true)}
-              className="px-4 py-2.5 rounded-2xl border border-neutral-200 hover:border-rose-300 bg-white hover:bg-rose-50/50 text-rose-600 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-2xs transition-colors"
-            >
-              <FileText className="w-4 h-4 text-rose-600" />
-              <span>Guardar como cotización</span>
-            </button>
+            {editingOrder ? (
+              <button
+                type="button"
+                onClick={() => handleSaveOrderOrQuote(Boolean(editingOrder.isCotizacion))}
+                className="px-5 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-2 cursor-pointer shadow-xs transition-colors"
+              >
+                <Check className="w-4 h-4" />
+                <span>
+                  {editingOrder.isCotizacion
+                    ? 'Guardar cambios en cotización'
+                    : 'Guardar cambios en pedido'}
+                </span>
+              </button>
+            ) : (
+              <>
+                {/* BOTÓN: Guardar como cotización */}
+                <button
+                  type="button"
+                  onClick={() => handleSaveOrderOrQuote(true)}
+                  className="px-4 py-2.5 rounded-2xl border border-neutral-200 hover:border-rose-300 bg-white hover:bg-rose-50/50 text-rose-600 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-2xs transition-colors"
+                >
+                  <FileText className="w-4 h-4 text-rose-600" />
+                  <span>Guardar como cotización</span>
+                </button>
 
-            {/* BOTÓN: Agregar pedido */}
-            <button
-              type="button"
-              onClick={() => {
-                if (step === 1) {
-                  setStep(2);
-                } else {
-                  handleSaveOrderOrQuote(false);
-                }
-              }}
-              className="px-5 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-2 cursor-pointer shadow-xs transition-colors"
-            >
-              <span>{step === 1 ? 'Siguiente: Anticipo o Liquidación' : 'Confirmar y guardar pedido'}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+                {/* BOTÓN: Agregar pedido */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (step === 1) {
+                      setStep(2);
+                    } else {
+                      handleSaveOrderOrQuote(false);
+                    }
+                  }}
+                  className="px-5 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-2 cursor-pointer shadow-xs transition-colors"
+                >
+                  <span>{step === 1 ? 'Siguiente: Anticipo o Liquidación' : 'Confirmar y guardar pedido'}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>

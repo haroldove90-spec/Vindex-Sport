@@ -30,7 +30,7 @@ import { shareOrderViaWhatsApp } from '../utils/whatsapp';
 
 interface CotizacionesViewProps {
   onBackToPedidos: () => void;
-  onOpenNuevoPedido: (asCotizacion?: boolean) => void;
+  onOpenNuevoPedido: (asCotizacion?: boolean, quoteToEdit?: Pedido) => void;
   onSelectPedido?: (pedidoId: string) => void;
   onConvertedToPedido?: (newPedido: Pedido) => void;
 }
@@ -524,7 +524,7 @@ export const CotizacionesView: React.FC<CotizacionesViewProps> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => onOpenNuevoPedido(true)}
+                              onClick={() => onOpenNuevoPedido(true, c)}
                               className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100 cursor-pointer"
                               title="Editar cotización"
                             >
