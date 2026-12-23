@@ -146,96 +146,160 @@ export function exportOrderPDF(order: Pedido, options: ExportPDFOptions = {}): v
   y += 66;
 
   // Items / Job Specification Section
+  const descColX = margin + 8;
+  const descColWidth = 236;
+  const tecnicaColX = margin + 252;
+  const tecnicaColWidth = 92;
+  const cantidadColX = margin + 356;
+  const cantidadColWidth = 65;
+  const importeColX = pageWidth - margin - 8;
+
   doc.setFillColor(40, 40, 41);
   doc.rect(margin, y, contentWidth, 20, 'F');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(255, 255, 255);
-  doc.text('DESCRIPCIÓN DEL TRABAJO / PRENDA', margin + 8, y + 13);
-  doc.text('TÉCNICA', margin + 260, y + 13);
-  doc.text('CANTIDAD', margin + 370, y + 13);
-  doc.text(canViewPrices ? 'IMPORTE' : 'ESTADO', pageWidth - margin - 8, y + 13, { align: 'right' });
+  doc.text('DESCRIPCIÓN DEL TRABAJO / PRENDA', descColX, y + 13);
+  doc.text('TÉCNICA', tecnicaColX, y + 13);
+  doc.text('CANTIDAD', cantidadColX, y + 13);
+  doc.text(canViewPrices ? 'IMPORTE' : 'ESTADO', importeColX, y + 13, { align: 'right' });
 
   y += 20;
 
-  // Item Row
-  const itemRowHeight = 44;
+  // Item Row with auto-wrapping to guarantee columns never collide
+  const rawTitle = (order.tituloTrabajo || order.productoNombre || 'Trabajo personalizado').trim();
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  const titleLines = doc.splitTextToSize(rawTitle, descColWidth);
+
+  // Show secondary garment line only if it brings distinct useful context
+  const rawProduct = (order.productoNombre || '').trim();
+  const isDistinctProduct =
+    Boolean(rawProduct) &&
+    rawProduct.toLowerCase() !== rawTitle.toLowerCase() &&
+    !rawTitle.toLowerCase().includes(rawProduct.toLowerCase());
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  const prendaLines = isDistinctProduct
+    ? doc.splitTextToSize(`Prenda: ${rawProduct}`, descColWidth)
+    : [];
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  const tecnicaLines = doc.splitTextToSize(order.tecnica || 'Sublimación', tecnicaColWidth);
+
+  const titleBlockHeight = titleLines.length * 11;
+  const prendaBlockHeight = prendaLines.length > 0 ? prendaLines.length * 9.5 + 3 : 0;
+  const tecnicaBlockHeight = tecnicaLines.length * 10;
+  const contentRowHeight = Math.max(titleBlockHeight + prendaBlockHeight, tecnicaBlockHeight);
+  const itemRowHeight = Math.max(38, contentRowHeight + 14);
+
+  // Background and bottom row border
   doc.setFillColor(255, 255, 255);
   doc.rect(margin, y, contentWidth, itemRowHeight, 'F');
   doc.setDrawColor(229, 231, 235);
   doc.line(margin, y + itemRowHeight, pageWidth - margin, y + itemRowHeight);
 
+  // Render Col 1: Title & optional distinct product line
+  let textY = y + 14;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(40, 40, 41);
+  doc.text(titleLines, descColX, textY);
+
+  if (prendaLines.length > 0) {
+    textY += titleLines.length * 11 + 2;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(110, 110, 110);
+    doc.text(prendaLines, descColX, textY);
+  }
+
+  // Render Col 2: Técnica
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(40, 40, 41);
+  doc.text(tecnicaLines, tecnicaColX, y + 14);
+
+  // Render Col 3: Cantidad
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(40, 40, 41);
+  doc.text(`${order.cantidad} pza(s)`, cantidadColX, y + 14);
+
+  // Render Col 4: Importe or Estado
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(40, 40, 41);
-  doc.text(order.tituloTrabajo || order.productoNombre, margin + 8, y + 16);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(100, 100, 100);
-  doc.text(`Prenda: ${order.productoNombre}`, margin + 8, y + 30);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(40, 40, 41);
-  doc.text(order.tecnica || 'Sublimación', margin + 260, y + 20);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.text(`${order.cantidad} pza(s)`, margin + 370, y + 20);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
   doc.text(
     canViewPrices ? formatCurrency(order.total) : order.etapa,
-    pageWidth - margin - 8,
-    y + 20,
+    importeColX,
+    y + 14,
     { align: 'right' }
   );
 
   y += itemRowHeight + 10;
 
-  // Tallas & Especificaciones Box
-  const specsPresent = Boolean(order.tallasResumen || order.especificaciones);
-  if (specsPresent) {
+  // Tallas & Especificaciones Box with dynamic height calculation
+  const rawTallas = (order.tallasResumen || '').trim();
+  const rawSpecs = (order.especificaciones || '').trim();
+  const hasTallas = Boolean(rawTallas);
+  const hasSpecs = Boolean(rawSpecs);
+
+  if (hasTallas || hasSpecs) {
+    const labelWidth = 115;
+    const valueWidth = contentWidth - labelWidth - 16;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+
+    const tallasLines = hasTallas ? doc.splitTextToSize(rawTallas, valueWidth) : [];
+    const specsLines = hasSpecs ? doc.splitTextToSize(rawSpecs, valueWidth) : [];
+
+    const padY = 10;
+    let computedBoxHeight = padY * 2;
+    if (tallasLines.length > 0) {
+      computedBoxHeight += tallasLines.length * 11 + (specsLines.length > 0 ? 8 : 0);
+    }
+    if (specsLines.length > 0) {
+      computedBoxHeight += specsLines.length * 11;
+    }
+    computedBoxHeight = Math.max(34, computedBoxHeight);
+
     doc.setFillColor(250, 250, 250);
     doc.setDrawColor(229, 231, 235);
+    doc.roundedRect(margin, y, contentWidth, computedBoxHeight, 4, 4, 'FD');
 
-    let specsHeight = 16;
-    if (order.tallasResumen) specsHeight += 18;
-    if (order.especificaciones) {
-      const wrappedSpecs = doc.splitTextToSize(`Notas: ${order.especificaciones}`, contentWidth - 24);
-      specsHeight += wrappedSpecs.length * 11 + 6;
-    }
+    let currentInnerY = y + padY + 3;
 
-    doc.roundedRect(margin, y, contentWidth, specsHeight, 4, 4, 'FD');
-
-    let innerY = y + 14;
-    if (order.tallasResumen) {
+    if (tallasLines.length > 0) {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8);
-      doc.setTextColor(120, 120, 120);
-      doc.text('DESGLOSE DE TALLAS:', margin + 10, innerY);
+      doc.setTextColor(115, 115, 115);
+      doc.text('DESGLOSE DE TALLAS:', margin + 10, currentInnerY + 6);
+
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(40, 40, 41);
-      doc.text(order.tallasResumen, margin + 115, innerY);
-      innerY += 16;
+      doc.text(tallasLines, margin + labelWidth + 6, currentInnerY + 6);
+
+      currentInnerY += tallasLines.length * 11 + 8;
     }
 
-    if (order.especificaciones) {
+    if (specsLines.length > 0) {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8);
-      doc.setTextColor(120, 120, 120);
-      doc.text('ESPECIFICACIONES:', margin + 10, innerY);
+      doc.setTextColor(115, 115, 115);
+      doc.text('ESPECIFICACIONES:', margin + 10, currentInnerY + 6);
+
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(40, 40, 41);
-      const wrapped = doc.splitTextToSize(order.especificaciones, contentWidth - 130);
-      doc.text(wrapped, margin + 115, innerY);
+      doc.text(specsLines, margin + labelWidth + 6, currentInnerY + 6);
     }
 
-    y += specsHeight + 12;
+    y += computedBoxHeight + 12;
   }
 
   // Financial or Technical Summary Box

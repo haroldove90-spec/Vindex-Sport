@@ -152,8 +152,10 @@ export const RemisionTicketModal: React.FC<RemisionTicketModalProps> = ({
           <div className="border-t border-b border-dashed border-neutral-300 py-3 space-y-2">
             <div>
               <div className="text-[10px] uppercase font-semibold text-neutral-400">Trabajo</div>
-              <div className="font-bold text-sm text-[#282829]">{order.tituloTrabajo}</div>
-              <div className="text-xs text-neutral-600 mt-0.5">
+              <div className="font-bold text-sm text-[#282829] leading-snug break-words">
+                {order.tituloTrabajo}
+              </div>
+              <div className="text-xs text-neutral-600 mt-0.5 break-words">
                 {order.productoNombre} · {order.tecnica} · {order.cantidad} prendas
               </div>
             </div>
