@@ -48,7 +48,7 @@ export const AnotacionesCard: React.FC<AnotacionesCardProps> = ({
     <div
       className={`rounded-xl border transition-colors ${
         hasSpecial
-          ? 'bg-amber-50/60 border-amber-200'
+          ? 'bg-red-50/50 border-red-200 shadow-2xs'
           : 'bg-[#F6F7F9]/80 border-neutral-200'
       }`}
     >
@@ -68,18 +68,20 @@ export const AnotacionesCard: React.FC<AnotacionesCardProps> = ({
             {hasSpecial && (
               <>
                 <span className="text-neutral-300" aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 font-semibold text-amber-800">
-                  <AlertTriangle className="w-3 h-3 shrink-0" />
-                  <span>Nota especial</span>
+                <span className="inline-flex items-center gap-1 font-extrabold text-red-700 bg-red-100/80 border border-red-300 px-2 py-0.5 rounded-md text-[11px]">
+                  <AlertTriangle className="w-3 h-3 shrink-0 text-red-600" />
+                  <span>Nota especial / urgente</span>
                 </span>
               </>
             )}
           </div>
 
           {!expanded && latestNote && (
-            <p className="text-xs text-neutral-700 truncate">
+            <p className="text-xs truncate">
               <span className="font-semibold text-[#282829]">{latestNote.autor}:</span>{' '}
-              {latestNote.texto}
+              <span className={latestNote.especial ? 'text-red-600 font-extrabold' : 'text-neutral-700'}>
+                {latestNote.texto}
+              </span>
             </p>
           )}
           {!expanded && !latestNote && (
@@ -165,7 +167,7 @@ export const AnotacionesCard: React.FC<AnotacionesCardProps> = ({
                     key={n.id}
                     className={`p-2.5 rounded-lg border text-xs ${
                       n.especial
-                        ? 'bg-amber-100/70 border-amber-300 text-amber-950'
+                        ? 'bg-red-50 border-red-300 text-red-950 shadow-2xs'
                         : 'bg-white border-neutral-200 text-neutral-700'
                     }`}
                   >
@@ -179,7 +181,9 @@ export const AnotacionesCard: React.FC<AnotacionesCardProps> = ({
                         {n.especial && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="font-semibold text-amber-800">Especial</span>
+                            <span className="font-extrabold text-red-600 uppercase text-[10px] bg-red-100 px-1.5 py-0.5 rounded border border-red-200">
+                              ⚠️ Especial
+                            </span>
                           </>
                         )}
                         {n.interna && (
@@ -208,7 +212,7 @@ export const AnotacionesCard: React.FC<AnotacionesCardProps> = ({
                         )}
                       </div>
                     </div>
-                    <p className="leading-relaxed">{n.texto}</p>
+                    <p className={`leading-relaxed ${n.especial ? 'text-red-700 font-bold' : ''}`}>{n.texto}</p>
                   </div>
                 );
               })}

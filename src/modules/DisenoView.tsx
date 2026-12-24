@@ -4,7 +4,9 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Download,
   ExternalLink,
+  Eye,
   FileText,
   Link2,
   Loader2,
@@ -19,6 +21,7 @@ import {
 import { AnotacionesCard } from '../components/AnotacionesCard';
 import { BulkActionBar } from '../components/BulkActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { ImageViewerModal } from '../components/ImageViewerModal';
 import { useVindexStore } from '../context/VindexStoreContext';
 import { useMultiSelect } from '../hooks/useMultiSelect';
 import type { Pedido } from '../types/vindex';
@@ -45,6 +48,17 @@ export const DisenoView: React.FC = () => {
     progress: number;
     status: 'uploading' | 'completed';
   } | null>(null);
+
+  const [viewerData, setViewerData] = useState<{
+    open: boolean;
+    images: string[];
+    initialIndex: number;
+    orderInfo?: { folio: string; cliente: string; trabajo: string };
+  }>({
+    open: false,
+    images: [],
+    initialIndex: 0,
+  });
 
   const todayIso = getLocalTodayIso();
   const tomorrowIso = getLocalDateOffsetIso(1);
@@ -384,7 +398,18 @@ export const DisenoView: React.FC = () => {
                   <div className="text-xs text-neutral-500">
                     {ord.tecnica} · {ord.cantidad} pzas · {ord.tallasResumen}
                   </div>
-                  <div className="text-xs text-neutral-600">{ord.especificaciones}</div>
+                  {ord.especificaciones && (
+                    <div className="pt-1">
+                      {ord.especificaciones.trim().toLowerCase() === 'sin observaciones.' || ord.especificaciones.trim().toLowerCase() === 'sin observaciones' ? (
+                        <div className="text-xs text-neutral-400 italic">Sin observaciones.</div>
+                      ) : (
+                        <div className="inline-flex items-start gap-1.5 px-2.5 py-1 rounded-lg bg-red-50 border border-red-200 text-red-600 text-xs font-bold shadow-2xs leading-snug">
+                          <span className="text-red-600 font-black uppercase shrink-0">⚠️ Característica / Detalle:</span>
+                          <span className="break-words font-black text-red-600 uppercase tracking-wide">{ord.especificaciones}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Uploaded Files Chips */}
@@ -402,6 +427,94 @@ export const DisenoView: React.FC = () => {
                             : file
                           : '#';
                         const label = file.includes('|') ? file.split('|')[0].trim() : file;
+                        const isDataImage = file.startsWith('data:image/');
+                        const isHttpImage = isLink && /\.(png|jpe?g|webp|gif|svg)($|\?)/i.test(url);
+                        const isImage = isDataImage || isHttpImage;
+
+                        if (isImage) {
+                          const allOrderImages = (ord.disenoArchivos || []).filter(
+                            (f) =>
+                              f.startsWith('data:image/') ||
+                              /\.(png|jpe?g|webp|gif|svg)($|\?)/i.test(f.split('|')[1]?.trim() || f)
+                          );
+                          const currentImgUrl = isLink ? url : file;
+                          const imgIdx = allOrderImages.indexOf(file);
+
+                          return (
+                            <div
+                              key={idx}
+                              className="inline-flex items-center rounded-lg border border-rose-200 bg-rose-50/80 hover:bg-rose-100/90 transition-colors shadow-2xs group"
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setViewerData({
+                                    open: true,
+                                    images: allOrderImages.map((f) => {
+                                      const u =
+                                        f.includes('http://') || f.includes('https://')
+                                          ? f.includes('|')
+                                            ? f.split('|')[1].trim()
+                                            : f
+                                          : f;
+                                      return u;
+                                    }),
+                                    initialIndex: imgIdx >= 0 ? imgIdx : 0,
+                                    orderInfo: {
+                                      folio: ord.folio,
+                                      cliente: ord.clienteNombre,
+                                      trabajo: ord.tituloTrabajo,
+                                    },
+                                  })
+                                }
+                                className="px-2.5 py-1 text-xs font-bold text-rose-700 inline-flex items-center gap-1.5 cursor-pointer hover:text-rose-900"
+                                title="Clic para ver en pantalla completa / grande"
+                              >
+                                <img
+                                  src={currentImgUrl}
+                                  alt="Muestra"
+                                  className="w-4 h-4 rounded object-cover border border-rose-300 group-hover:scale-110 transition-transform"
+                                />
+                                <span>Muestra #{idx + 1}</span>
+                                <Eye className="w-3 h-3 text-rose-500 opacity-70 group-hover:opacity-100" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async (e) => {
+                                  e.stopPropagation();
+                                  try {
+                                    if (currentImgUrl.startsWith('data:')) {
+                                      const link = document.createElement('a');
+                                      link.href = currentImgUrl;
+                                      link.download = `${ord.folio}_muestra_${idx + 1}.png`;
+                                      document.body.appendChild(link);
+                                      link.click();
+                                      document.body.removeChild(link);
+                                      return;
+                                    }
+                                    const res = await fetch(currentImgUrl);
+                                    const blob = await res.blob();
+                                    const blobUrl = URL.createObjectURL(blob);
+                                    const link = document.createElement('a');
+                                    link.href = blobUrl;
+                                    link.download = `${ord.folio}_muestra_${idx + 1}.png`;
+                                    document.body.appendChild(link);
+                                    link.click();
+                                    document.body.removeChild(link);
+                                    URL.revokeObjectURL(blobUrl);
+                                  } catch {
+                                    window.open(currentImgUrl, '_blank');
+                                  }
+                                }}
+                                className="p-1.5 border-l border-rose-200 text-rose-600 hover:bg-rose-200 hover:text-rose-900 transition-colors cursor-pointer"
+                                title="Descargar imagen a tu equipo"
+                              >
+                                <Download className="w-3 h-3" />
+                              </button>
+                            </div>
+                          );
+                        }
+
                         return isLink ? (
                           <a
                             key={idx}
@@ -413,14 +526,6 @@ export const DisenoView: React.FC = () => {
                             <ExternalLink className="w-3 h-3 text-neutral-400 shrink-0" />
                             <span className="truncate max-w-[200px]">{label}</span>
                           </a>
-                        ) : file.startsWith('data:image/') ? (
-                          <span
-                            key={idx}
-                            className="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50/70 text-xs font-semibold text-rose-700 inline-flex items-center gap-1.5"
-                          >
-                            <img src={file} alt="Muestra" className="w-4 h-4 rounded object-cover border border-rose-300" />
-                            <span>Muestra #{idx + 1}</span>
-                          </span>
                         ) : (
                           <span
                             key={idx}
@@ -510,6 +615,23 @@ export const DisenoView: React.FC = () => {
             </div>
 
             <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+              {/* Product Specifications Highlight */}
+              {arteModalOrder.especificaciones &&
+                arteModalOrder.especificaciones.trim().toLowerCase() !== 'sin observaciones.' &&
+                arteModalOrder.especificaciones.trim().toLowerCase() !== 'sin observaciones' && (
+                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 flex items-start gap-2.5 text-xs">
+                    <span className="text-red-600 font-extrabold text-sm shrink-0">⚠️</span>
+                    <div className="min-w-0 flex-1">
+                      <span className="font-extrabold text-red-700 uppercase tracking-wide block text-[11px]">
+                        Características / Especificaciones del producto:
+                      </span>
+                      <span className="font-black text-red-600 uppercase tracking-wide mt-0.5 block break-words">
+                        {arteModalOrder.especificaciones}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
               {/* Add by URL */}
               <form onSubmit={handleAddArteLink} className="space-y-2.5">
                 <label className="block text-xs font-bold text-[#282829] flex items-center gap-1.5">
@@ -630,23 +752,86 @@ export const DisenoView: React.FC = () => {
                                 {label}
                               </a>
                             ) : file.startsWith('data:image/') ? (
-                              <span className="font-semibold text-rose-600 truncate max-w-[240px]">
-                                Muestra de diseño #{idx + 1} (Imagen adjunta)
-                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const allImgs = (arteModalOrder.disenoArchivos || []).filter((f: string) =>
+                                    f.startsWith('data:image/')
+                                  );
+                                  setViewerData({
+                                    open: true,
+                                    images: allImgs,
+                                    initialIndex: allImgs.indexOf(file) >= 0 ? allImgs.indexOf(file) : 0,
+                                    orderInfo: {
+                                      folio: arteModalOrder.folio,
+                                      cliente: arteModalOrder.clienteNombre,
+                                      trabajo: arteModalOrder.tituloTrabajo,
+                                    },
+                                  });
+                                }}
+                                className="font-bold text-rose-700 hover:text-rose-900 hover:underline text-left truncate max-w-[200px] cursor-pointer inline-flex items-center gap-1.5"
+                                title="Ver en pantalla completa"
+                              >
+                                <span>Muestra de diseño #{idx + 1}</span>
+                                <Eye className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                              </button>
                             ) : (
                               <span className="font-medium text-[#282829] truncate max-w-[240px]">
                                 {file}
                               </span>
                             )}
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveArte(idx)}
-                            className="p-1 rounded text-neutral-400 hover:text-red-600 cursor-pointer"
-                            title="Eliminar arte"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {file.startsWith('data:image/') && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const allImgs = (arteModalOrder.disenoArchivos || []).filter((f: string) =>
+                                      f.startsWith('data:image/')
+                                    );
+                                    setViewerData({
+                                      open: true,
+                                      images: allImgs,
+                                      initialIndex: allImgs.indexOf(file) >= 0 ? allImgs.indexOf(file) : 0,
+                                      orderInfo: {
+                                        folio: arteModalOrder.folio,
+                                        cliente: arteModalOrder.clienteNombre,
+                                        trabajo: arteModalOrder.tituloTrabajo,
+                                      },
+                                    });
+                                  }}
+                                  className="p-1.5 rounded-lg text-neutral-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                  title="Ver en grande"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const link = document.createElement('a');
+                                    link.href = file;
+                                    link.download = `${arteModalOrder.folio}_muestra_${idx + 1}.png`;
+                                    document.body.appendChild(link);
+                                    link.click();
+                                    document.body.removeChild(link);
+                                  }}
+                                  className="p-1.5 rounded-lg text-neutral-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                  title="Descargar imagen"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveArte(idx)}
+                              className="p-1.5 rounded-lg text-neutral-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                              title="Eliminar arte"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
                       );
                     })}
@@ -667,6 +852,15 @@ export const DisenoView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Full-screen Image Viewer / Lightbox Modal */}
+      <ImageViewerModal
+        open={viewerData.open}
+        onClose={() => setViewerData((prev) => ({ ...prev, open: false }))}
+        images={viewerData.images}
+        initialIndex={viewerData.initialIndex}
+        orderInfo={viewerData.orderInfo}
+      />
     </div>
   );
 };

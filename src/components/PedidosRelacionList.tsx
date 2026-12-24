@@ -340,6 +340,13 @@ export const PedidosRelacionList: React.FC<PedidosRelacionListProps> = ({
             <div className="text-xs text-neutral-500 truncate">
               {ord.clienteNombre} · {ord.cantidad} pzas · Reg. {formatShortDate(ord.fechaInicio)}
             </div>
+            {ord.especificaciones &&
+              ord.especificaciones.trim().toLowerCase() !== 'sin observaciones.' &&
+              ord.especificaciones.trim().toLowerCase() !== 'sin observaciones' && (
+                <div className="text-[11px] font-bold text-red-600 truncate max-w-sm">
+                  ⚠️ {ord.especificaciones}
+                </div>
+              )}
             <span
               className={`inline-block px-2 py-0.5 rounded-md border text-[11px] font-medium ${
                 PEDIDO_STAGE_STYLE[ord.etapa]

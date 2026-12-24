@@ -1,6 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  Download,
+  ExternalLink,
+  Eye,
   Flame,
   Layers,
   Minus,
@@ -13,6 +16,7 @@ import {
 import { AnotacionesCard } from '../components/AnotacionesCard';
 import { BulkActionBar } from '../components/BulkActionBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { ImageViewerModal } from '../components/ImageViewerModal';
 import { ReprintModal } from '../components/ReprintModal';
 import { useVindexStore } from '../context/VindexStoreContext';
 import { useMultiSelect } from '../hooks/useMultiSelect';
@@ -28,6 +32,16 @@ export const SublimacionCorteView: React.FC = () => {
   const [search, setSearch] = useState('');
   const [stepFilter, setStepFilter] = useState<string>('ALL');
   const [reprintOrder, setReprintOrder] = useState<Pedido | null>(null);
+  const [viewerData, setViewerData] = useState<{
+    open: boolean;
+    images: string[];
+    initialIndex: number;
+    orderInfo?: { folio: string; cliente: string; trabajo: string };
+  }>({
+    open: false,
+    images: [],
+    initialIndex: 0,
+  });
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
 
   const pendingPrintCount = useMemo(
@@ -290,6 +304,120 @@ export const SublimacionCorteView: React.FC = () => {
                 </div>
               </div>
 
+              {ord.especificaciones &&
+                ord.especificaciones.trim().toLowerCase() !== 'sin observaciones.' &&
+                ord.especificaciones.trim().toLowerCase() !== 'sin observaciones' && (
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-50 border border-red-200 text-red-600 text-xs font-bold leading-snug">
+                    <span className="text-red-600 font-extrabold uppercase shrink-0">⚠️ Característica / Detalle:</span>
+                    <span className="break-words font-black text-red-600 uppercase tracking-wide">{ord.especificaciones}</span>
+                  </div>
+                )}
+
+              {(ord.disenoArchivos || []).length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <span className="text-[11px] font-semibold text-neutral-400 uppercase">
+                    Muestras / Artes:
+                  </span>
+                  {ord.disenoArchivos.map((file, idx) => {
+                    const isLink = file.includes('http://') || file.includes('https://');
+                    const url = isLink ? (file.includes('|') ? file.split('|')[1].trim() : file) : '#';
+                    const label = file.includes('|') ? file.split('|')[0].trim() : file;
+                    const isDataImage = file.startsWith('data:image/');
+                    const isHttpImage = isLink && /\.(png|jpe?g|webp|gif|svg)($|\?)/i.test(url);
+
+                    if (isDataImage || isHttpImage) {
+                      const allImages = ord.disenoArchivos.filter(
+                        (f) =>
+                          f.startsWith('data:image/') ||
+                          /\.(png|jpe?g|webp|gif|svg)($|\?)/i.test(f.split('|')[1]?.trim() || f)
+                      );
+                      const currentImgUrl = isLink ? url : file;
+                      const imgIdx = allImages.indexOf(file);
+
+                      return (
+                        <div
+                          key={idx}
+                          className="inline-flex items-center rounded bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold overflow-hidden group shadow-2xs"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setViewerData({
+                                open: true,
+                                images: allImages.map((f) =>
+                                  f.includes('http://') || f.includes('https://')
+                                    ? f.includes('|')
+                                      ? f.split('|')[1].trim()
+                                      : f
+                                    : f
+                                ),
+                                initialIndex: imgIdx >= 0 ? imgIdx : 0,
+                                orderInfo: {
+                                  folio: ord.folio,
+                                  cliente: ord.clienteNombre,
+                                  trabajo: ord.tituloTrabajo,
+                                },
+                              })
+                            }
+                            className="px-2 py-0.5 hover:bg-rose-100 flex items-center gap-1 cursor-pointer transition-colors"
+                            title="Ver en pantalla completa"
+                          >
+                            <img src={currentImgUrl} alt="Muestra" className="w-3.5 h-3.5 rounded object-cover" />
+                            <span>Muestra #{idx + 1}</span>
+                            <Eye className="w-3 h-3 text-rose-500 opacity-70 group-hover:opacity-100" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              try {
+                                if (currentImgUrl.startsWith('data:')) {
+                                  const link = document.createElement('a');
+                                  link.href = currentImgUrl;
+                                  link.download = `${ord.folio}_muestra_${idx + 1}.png`;
+                                  document.body.appendChild(link);
+                                  link.click();
+                                  document.body.removeChild(link);
+                                  return;
+                                }
+                                const res = await fetch(currentImgUrl);
+                                const blob = await res.blob();
+                                const blobUrl = URL.createObjectURL(blob);
+                                const link = document.createElement('a');
+                                link.href = blobUrl;
+                                link.download = `${ord.folio}_muestra_${idx + 1}.png`;
+                                document.body.appendChild(link);
+                                link.click();
+                                document.body.removeChild(link);
+                                URL.revokeObjectURL(blobUrl);
+                              } catch {
+                                window.open(currentImgUrl, '_blank');
+                              }
+                            }}
+                            className="p-1 border-l border-rose-200 text-rose-600 hover:bg-rose-200 hover:text-rose-900 transition-colors cursor-pointer"
+                            title="Descargar imagen"
+                          >
+                            <Download className="w-3 h-3" />
+                          </button>
+                        </div>
+                      );
+                    }
+
+                    return isLink ? (
+                      <a
+                        key={idx}
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2 py-0.5 rounded bg-white border border-neutral-200 text-blue-700 hover:underline inline-flex items-center gap-1 font-semibold text-[11px]"
+                      >
+                        <span>{label}</span>
+                      </a>
+                    ) : null;
+                  })}
+                </div>
+              )}
+
               {tab === 'todo' ? (
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   {/* Step Selector */}
@@ -401,6 +529,15 @@ export const SublimacionCorteView: React.FC = () => {
           selection.clear();
         }}
         onClose={() => setBulkConfirmOpen(false)}
+      />
+
+      {/* Full-screen Image Viewer / Lightbox Modal */}
+      <ImageViewerModal
+        open={viewerData.open}
+        onClose={() => setViewerData((prev) => ({ ...prev, open: false }))}
+        images={viewerData.images}
+        initialIndex={viewerData.initialIndex}
+        orderInfo={viewerData.orderInfo}
       />
     </div>
   );

@@ -276,8 +276,16 @@ export const CosturaEmpaqueView: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <span className="text-neutral-500 block">Especificaciones</span>
-                  <span className="text-neutral-700">{ord.especificaciones}</span>
+                  <span className="text-neutral-500 block mb-0.5">Especificaciones</span>
+                  {ord.especificaciones &&
+                  ord.especificaciones.trim().toLowerCase() !== 'sin observaciones.' &&
+                  ord.especificaciones.trim().toLowerCase() !== 'sin observaciones' ? (
+                    <span className="inline-flex items-center gap-1 font-bold text-red-600 bg-red-50 border border-red-200 px-2 py-0.5 rounded text-xs uppercase tracking-wide">
+                      ⚠️ {ord.especificaciones}
+                    </span>
+                  ) : (
+                    <span className="text-neutral-500 italic text-xs">Sin observaciones.</span>
+                  )}
                 </div>
               </div>
 

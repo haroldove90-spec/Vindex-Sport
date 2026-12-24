@@ -4,6 +4,7 @@ import {
   BarChart3,
   Check,
   CheckCircle2,
+  Download,
   ExternalLink,
   Eye,
   FileDown,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react';
 import { AnotacionesCard } from './AnotacionesCard';
 import { ConfirmDialog } from './ConfirmDialog';
+import { ImageViewerModal } from './ImageViewerModal';
 import { MetricasTallasModal } from './MetricasTallasModal';
 import { RemisionTicketModal } from './RemisionTicketModal';
 import { useVindexStore } from '../context/VindexStoreContext';
@@ -860,10 +862,13 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order: initi
                       return (
                         <div
                           key={idx}
-                          onClick={() => setPreviewImage(file)}
-                          className="group relative rounded-2xl border border-neutral-200 bg-white p-1.5 overflow-hidden shadow-2xs hover:shadow-md transition-all cursor-pointer flex flex-col gap-1"
+                          className="group relative rounded-2xl border border-neutral-200 bg-white p-1.5 overflow-hidden shadow-2xs hover:shadow-md transition-all flex flex-col gap-1"
                         >
-                          <div className="relative w-full h-24 rounded-xl bg-neutral-100 overflow-hidden flex items-center justify-center">
+                          <div
+                            onClick={() => setPreviewImage(file)}
+                            className="relative w-full h-24 rounded-xl bg-neutral-100 overflow-hidden flex items-center justify-center cursor-pointer"
+                            title="Clic para ver en pantalla completa"
+                          >
                             <img
                               src={file}
                               alt={`Muestra ${idx + 1}`}
@@ -873,8 +878,41 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order: initi
                               <Eye className="w-5 h-5 drop-shadow" />
                             </div>
                           </div>
-                          <div className="px-1 py-0.5 text-[10px] font-semibold text-neutral-600 truncate">
-                            Muestra de arte {idx + 1}
+                          <div className="px-1 py-0.5 flex items-center justify-between text-[11px] font-semibold text-neutral-600">
+                            <span className="truncate">Muestra #{idx + 1}</span>
+                            <button
+                              type="button"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                try {
+                                  if (file.startsWith('data:')) {
+                                    const link = document.createElement('a');
+                                    link.href = file;
+                                    link.download = `${order.folio}_muestra_${idx + 1}.png`;
+                                    document.body.appendChild(link);
+                                    link.click();
+                                    document.body.removeChild(link);
+                                    return;
+                                  }
+                                  const res = await fetch(file);
+                                  const blob = await res.blob();
+                                  const blobUrl = URL.createObjectURL(blob);
+                                  const link = document.createElement('a');
+                                  link.href = blobUrl;
+                                  link.download = `${order.folio}_muestra_${idx + 1}.png`;
+                                  document.body.appendChild(link);
+                                  link.click();
+                                  document.body.removeChild(link);
+                                  URL.revokeObjectURL(blobUrl);
+                                } catch {
+                                  window.open(file, '_blank');
+                                }
+                              }}
+                              className="p-1 rounded-md text-neutral-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                              title="Descargar imagen"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         </div>
                       );
@@ -943,9 +981,15 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order: initi
                   placeholder="Escribe las especificaciones detalladas..."
                   className="w-full p-2.5 rounded-xl border border-neutral-300 bg-white text-xs font-medium text-[#282829] focus:outline-none focus:border-rose-500 shadow-2xs"
                 />
+              ) : order.especificaciones &&
+                order.especificaciones.trim().toLowerCase() !== 'sin observaciones.' &&
+                order.especificaciones.trim().toLowerCase() !== 'sin observaciones' ? (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-600 leading-relaxed whitespace-pre-wrap uppercase tracking-wide">
+                  ⚠️ {order.especificaciones}
+                </div>
               ) : (
-                <p className="text-xs text-neutral-700 leading-relaxed whitespace-pre-wrap">
-                  {order.especificaciones || 'Sin observaciones adicionales.'}
+                <p className="text-xs text-neutral-400 italic leading-relaxed whitespace-pre-wrap">
+                  Sin observaciones adicionales.
                 </p>
               )}
             </div>
@@ -1067,28 +1111,39 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ order: initi
         onClose={() => setPagoToDelete(null)}
       />
 
-      {/* Lightbox Modal */}
+      {/* Full-screen Image Viewer / Lightbox Modal */}
       {previewImage && (
-        <div
-          className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-4 backdrop-blur-xs"
-          onClick={() => setPreviewImage(null)}
-        >
-          <div className="relative max-w-3xl max-h-[90vh] bg-neutral-900 rounded-3xl overflow-hidden shadow-2xl p-2 flex flex-col items-center">
-            <button
-              type="button"
-              onClick={() => setPreviewImage(null)}
-              className="absolute top-4 right-4 p-2 rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors z-10 cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <img
-              src={previewImage}
-              alt="Muestra de diseño"
-              className="max-h-[82vh] w-auto object-contain rounded-2xl"
-              onClick={(e) => e.stopPropagation()}
-            />
-          </div>
-        </div>
+        <ImageViewerModal
+          open={Boolean(previewImage)}
+          onClose={() => setPreviewImage(null)}
+          images={(order.disenoArchivos || []).filter(
+            (f) =>
+              f.startsWith('data:image/') ||
+              /\.(png|jpe?g|webp|svg|gif)($|\?)/i.test(f)
+          )}
+          initialIndex={
+            (order.disenoArchivos || [])
+              .filter(
+                (f) =>
+                  f.startsWith('data:image/') ||
+                  /\.(png|jpe?g|webp|svg|gif)($|\?)/i.test(f)
+              )
+              .indexOf(previewImage) >= 0
+              ? (order.disenoArchivos || [])
+                  .filter(
+                    (f) =>
+                      f.startsWith('data:image/') ||
+                      /\.(png|jpe?g|webp|svg|gif)($|\?)/i.test(f)
+                  )
+                  .indexOf(previewImage)
+              : 0
+          }
+          orderInfo={{
+            folio: order.folio,
+            cliente: order.clienteNombre,
+            trabajo: order.tituloTrabajo,
+          }}
+        />
       )}
     </>
   );
